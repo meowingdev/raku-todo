@@ -51,7 +51,7 @@ const COLS: &str = "id, title, list, priority, due, done, created_at";
 impl Store {
     /// Single place where the database is opened (encryption can be added here later).
     pub fn open(path: &Path) -> Result<Store, String> {
-        let corrupt = || "Datenbank ist besch\u{e4}digt".to_string();
+        let corrupt = || format!("Datenbank ist besch\u{e4}digt: {}", path.display());
         let conn = Connection::open(path).map_err(|_| corrupt())?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
             .map_err(|_| corrupt())?;
@@ -196,7 +196,8 @@ mod tests {
         let junk = b"this is definitely not a sqlite database, just some text padding it out to be long enough to look like a header page".to_vec();
         std::fs::write(&t.0, &junk).unwrap();
         let err = Store::open(&t.0).err().unwrap();
-        assert_eq!(err, "Datenbank ist besch\u{e4}digt");
+        assert!(err.starts_with("Datenbank ist besch\u{e4}digt: "), "{err}");
+        assert!(err.contains(&t.0.display().to_string()));
         assert_eq!(std::fs::read(&t.0).unwrap(), junk);
     }
 

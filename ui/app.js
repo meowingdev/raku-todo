@@ -2,6 +2,7 @@
 
 var state = { tasks: [], list: null, filter: "open", editId: null };
 var initError = null;
+var ready = false; // true once init has settled
 
 var FILTERS = [
   { id: "all", label: "Alle" },
@@ -348,7 +349,7 @@ function render() {
   });
   ui.lists.textContent = "";
   var names = listNames();
-  if (!names.length) ui.lists.appendChild(el("div", "rail-empty", "Noch keine Listen"));
+  if (!names.length && ready) ui.lists.appendChild(el("div", "rail-empty", "Noch keine Listen"));
   names.forEach(function (n) {
     ui.lists.appendChild(navButton(n, openCountIn(n), state.list === n, "data-list", n));
   });
@@ -360,7 +361,7 @@ function render() {
 
   var vis = visibleTasks();
   ui.title.textContent = title();
-  ui.sub.textContent = vis.length + " angezeigt · " + state.tasks.length + " gesamt";
+  ui.sub.textContent = ready ? vis.length + " angezeigt · " + state.tasks.length + " gesamt" : "";
 
   var ae = document.activeElement, keep = null;
   if (editNode && ae && editNode.contains(ae)) {
@@ -377,7 +378,7 @@ function render() {
     keep.node.focus();
     if (keep.s !== null) { try { keep.node.setSelectionRange(keep.s, keep.e, keep.d || "none"); } catch (x) {} }
   }
-  ui.empty.hidden = vis.length > 0 || !!initError;
+  ui.empty.hidden = !ready || vis.length > 0 || !!initError;
 }
 
 // --- view switching (no invoke, no await) ---
@@ -407,6 +408,7 @@ function submitAdd() {
   api("add_task", { title: tmp.title, list: tmp.list, priority: tmp.priority, due: tmp.due }).then(function (real) {
     var i = state.tasks.indexOf(tmp);
     if (i >= 0) state.tasks[i] = real;
+    else if (!findTask(real.id)) state.tasks.push(real);
     render();
   }, function (err) {
     var i = state.tasks.indexOf(tmp);
@@ -495,10 +497,16 @@ function start() {
   buildShell();
   render();
   api("init").then(function (tasks) {
-    state.tasks = Array.isArray(tasks) ? tasks : [];
+    var loaded = Array.isArray(tasks) ? tasks : [];
+    // keep tasks added while init was pending (temp rows, or already saved ones init did not include)
+    var have = {};
+    loaded.forEach(function (t) { have[t.id] = 1; });
+    state.tasks = loaded.concat(state.tasks.filter(function (t) { return !have[t.id]; }));
+    ready = true;
     render();
   }, function (err) {
     initError = errText(err);
+    ready = true;
     render();
   });
 }

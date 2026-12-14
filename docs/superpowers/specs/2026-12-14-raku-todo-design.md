@@ -2,15 +2,17 @@
 
 Stand: 2026-12-14 · freigegeben im Chat ("Ja, Tauri-Fenster")
 
+> **Änderung 2026-12-15 (vom Nutzer): vorerst keine Verschlüsselung.** Die Datenbank ist reines SQLite (`rusqlite` mit `bundled`), ohne Passwort und ohne Sperrbildschirm. Die Tauri-Befehle sind `init`, `add_task`, `update_task`, `set_done`, `delete_task`. Die Verschlüsselung (SQLCipher, Argon2id) kommt später als eigener Plan zurück; `Store::open` bleibt dafür die einzige Stelle, die die Datenbank öffnet. Die Aussagen zu Verschlüsselung, Passwort, Entsperren und Salt weiter unten sind damit vorerst überholt.
+
 ## Absicht
 
-Ein persönliches To-do-Tool für Windows, in Rust. Es soll sich wie ein Teil der Raku-Marke anfühlen (Design aus dem Repo rakuac-web, siehe CLAUDE.md), sofort reagieren und alle Daten lokal verschlüsselt speichern.
+Ein persönliches To-do-Tool für Windows, in Rust. Es soll sich wie ein Teil der Raku-Marke anfühlen (Design aus dem Repo rakuac-web, siehe CLAUDE.md), sofort reagieren und alle Daten lokal speichern (Verschlüsselung folgt später).
 
 ## Ziele
 
 - Aufgaben anlegen, bearbeiten, abhaken, löschen; Listen, Priorität, Fälligkeitsdatum.
 - Menüs und Ansichten laden nie: kein Spinner, kein Skeleton, kein Warten beim Wechsel.
-- Daten liegen lokal in einer SQLite-Datei, verschlüsselt mit SQLCipher (AES-256).
+- Daten liegen lokal in einer SQLite-Datei (vorerst unverschlüsselt, Verschlüsselung später).
 - Raku-Look: schwarzer Grund, Zinnoberrot `#f2562f` als einziger Akzent, linke Seitenleiste mit rotem Balken am aktiven Eintrag, halbtransparente Karten ohne Rahmen, Turret Road / Rajdhani für Titel, Inter für Text, JetBrains Mono für Zahlen/Pfade.
 
 ## Nicht-Ziele
@@ -22,11 +24,12 @@ Ein persönliches To-do-Tool für Windows, in Rust. Es soll sich wie ein Teil de
 
 - Neon-Gaming-Look, Glassmorphism, SaaS-Karten-Raster (wie in rakuac-web ausgeschlossen).
 - Jede Ansicht, die sichtbar nachlädt.
-- Klartext-Daten auf der Platte.
+- Klartext-Daten auf der Platte (vorerst bewusst zurückgestellt, siehe Änderung oben).
 
 ## Rahmenbedingungen
 
 - Windows 11, Rust (cargo 1.100), Tauri 2.
+- Bauen braucht die VS 2022 C++ Build Tools (MSVC-Toolchain, `rust-toolchain.toml`); aus Git Bash `cmd //c cargo-vs.cmd ...` verwenden.
 - Oberfläche: schlankes HTML/CSS/JS, Tokens und Fonts aus rakuac-web (`src/index.css`, `assets/fonts`) übernommen.
 
 ## Ansätze
@@ -39,11 +42,11 @@ Ein persönliches To-do-Tool für Windows, in Rust. Es soll sich wie ein Teil de
 
 ## Entscheidungen
 
-- **Kein Laden:** Die Oberfläche steckt im Programm. Nach dem Entsperren liest das Backend alle Aufgaben einmal; die Oberfläche hält sie im Speicher. Ansichtswechsel (Listen, Filter) laufen lokal ohne Anfrage. Änderungen werden sofort angezeigt und im Hintergrund gespeichert. *(Claudes Entscheidung)*
-- **Verschlüsselung:** SQLCipher (`rusqlite` mit `bundled-sqlcipher`). Master-Passwort beim Start, Schlüssel per Argon2id abgeleitet, Salt in einer Begleitdatei. Falsches Passwort → Fehlermeldung, keine Daten. Vergessenes Passwort heißt: Daten nicht wiederherstellbar; die Oberfläche sagt das bei der Einrichtung. *(Claudes Entscheidung, Nutzer hat Alternative Schlüsseldatei nicht gewählt)*
+- **Kein Laden:** Die Oberfläche steckt im Programm. Beim Start (`init`) liest das Backend alle Aufgaben einmal; die Oberfläche hält sie im Speicher. Ansichtswechsel (Listen, Filter) laufen lokal ohne Anfrage. Änderungen werden sofort angezeigt und im Hintergrund gespeichert. *(Claudes Entscheidung)*
+- **Verschlüsselung (zurückgestellt, siehe Änderung oben):** SQLCipher (`rusqlite` mit `bundled-sqlcipher`). Master-Passwort beim Start, Schlüssel per Argon2id abgeleitet, Salt in einer Begleitdatei. Falsches Passwort → Fehlermeldung, keine Daten. Vergessenes Passwort heißt: Daten nicht wiederherstellbar; die Oberfläche sagt das bei der Einrichtung. *(Claudes Entscheidung, Nutzer hat Alternative Schlüsseldatei nicht gewählt)*
 - **Speicherort:** Datenordner der App unter `%APPDATA%\raku-todo`. *(Claudes Entscheidung)*
-- **Erststart:** Passwort festlegen (zweimal eingeben), danach Entsperren-Bildschirm bei jedem Start.
-- **Schnittstelle:** Tauri-Befehle `unlock`, `list_all`, `add`, `update`, `toggle`, `delete`.
+- **Erststart (zurückgestellt):** Passwort festlegen (zweimal eingeben), danach Entsperren-Bildschirm bei jedem Start.
+- **Schnittstelle:** Tauri-Befehle `init`, `add_task`, `update_task`, `set_done`, `delete_task`.
 
 ## Dem Umsetzenden überlassen
 
