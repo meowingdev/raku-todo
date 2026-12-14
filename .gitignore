@@ -1,0 +1,4 @@
+target/
+*.db
+salt.bin
+.superpowers/
