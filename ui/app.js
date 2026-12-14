@@ -20,8 +20,12 @@ var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // --- api: real Tauri invoke, or an in-memory stand-in when opened in a plain browser ---
 var api = (function () {
   var tauri = window.__TAURI__;
-  if (tauri && tauri.core && tauri.core.invoke) {
-    return function (cmd, args) { return tauri.core.invoke(cmd, args); };
+  if (tauri) {
+    // Real app: never fall back to the fake, even if the API shape is unexpected.
+    if (tauri.core && tauri.core.invoke) {
+      return function (cmd, args) { return tauri.core.invoke(cmd, args); };
+    }
+    return function () { return Promise.reject("Tauri-API nicht verfügbar (window.__TAURI__.core.invoke fehlt)."); };
   }
   var fakeId = 0, mem = [];
   return function (cmd, a) {
@@ -358,14 +362,21 @@ function render() {
   ui.title.textContent = title();
   ui.sub.textContent = vis.length + " angezeigt · " + state.tasks.length + " gesamt";
 
-  var hadFocusInEdit = editNode && editNode.contains(document.activeElement);
+  var ae = document.activeElement, keep = null;
+  if (editNode && ae && editNode.contains(ae)) {
+    keep = { node: ae, s: null, e: null, d: null };
+    try { keep.s = ae.selectionStart; keep.e = ae.selectionEnd; keep.d = ae.selectionDirection; } catch (x) {}
+  }
   var frag = document.createDocumentFragment();
   vis.forEach(function (t) {
     frag.appendChild(t.id === state.editId && editNode ? editNode : buildRow(t));
   });
   ui.rows.textContent = "";
   ui.rows.appendChild(frag);
-  if (hadFocusInEdit && !editNode.contains(document.activeElement)) editNode._focus();
+  if (keep && document.activeElement !== keep.node) {
+    keep.node.focus();
+    if (keep.s !== null) { try { keep.node.setSelectionRange(keep.s, keep.e, keep.d || "none"); } catch (x) {} }
+  }
   ui.empty.hidden = vis.length > 0 || !!initError;
 }
 
