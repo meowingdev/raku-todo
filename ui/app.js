@@ -1,8 +1,17 @@
 "use strict";
 
-var state = { tasks: [], list: null, filter: "open", editId: null };
+var state = { tasks: [], notes: [], view: "tasks", list: null, filter: "open", editId: null };
 var initError = null;
 var ready = false; // true once init has settled
+var notesReady = false; // true once list_notes has settled
+var notesError = null;
+var notesGone = {}; // ids deleted while list_notes was still pending
+var VIEW_DEFS = [
+  { id: "tasks", label: "Aufgaben" },
+  { id: "notes", label: "Notizen" },
+  { id: "table", label: "Tabelle" },
+  { id: "map", label: "Map" },
+];
 
 var FILTERS = [
   { id: "all", label: "Alle" },
@@ -28,11 +37,43 @@ var api = (function () {
     }
     return function () { return Promise.reject("Tauri-API nicht verfügbar (window.__TAURI__.core.invoke fehlt)."); };
   }
-  var fakeId = 0, mem = [];
+  var fakeId = 0, mem = [], fakeNoteId = 0, notes = [];
+  function copy(x) { return JSON.parse(JSON.stringify(x)); }
+  function nowSecs() { return Math.floor(Date.now() / 1000); }
+  function checkNote(body) {
+    var b = String(body).trim();
+    if (!b) return { err: "Notiz darf nicht leer sein" };
+    if (Array.from(b).length > 20000) return { err: "Notiz ist zu lang" };
+    return { body: b };
+  }
   return function (cmd, a) {
     a = a || {};
-    var i, t;
+    var i, t, c;
     if (cmd === "init") return Promise.resolve([]);
+    if (cmd === "list_notes") {
+      return Promise.resolve(copy(notes.slice().sort(function (x, y) {
+        return y.updated_at - x.updated_at || y.id - x.id;
+      })));
+    }
+    if (cmd === "add_note") {
+      c = checkNote(a.body);
+      if (c.err) return Promise.reject(c.err);
+      t = { id: ++fakeNoteId, body: c.body, created_at: nowSecs(), updated_at: nowSecs() };
+      notes.push(t);
+      return Promise.resolve(copy(t));
+    }
+    if (cmd === "update_note" || cmd === "delete_note") {
+      for (i = 0; i < notes.length; i++) if (notes[i].id === a.id) break;
+      if (cmd === "delete_note") {
+        if (i < notes.length) notes.splice(i, 1);
+        return Promise.resolve();
+      }
+      c = checkNote(a.body);
+      if (c.err) return Promise.reject(c.err);
+      if (i === notes.length) return Promise.reject("Notiz nicht gefunden");
+      notes[i].body = c.body; notes[i].updated_at = nowSecs();
+      return Promise.resolve(copy(notes[i]));
+    }
     if (cmd === "add_task") {
       t = { id: ++fakeId, title: a.title.trim(), list: a.list.trim() || DEFAULT_LIST, priority: a.priority,
             due: a.due, done: false, created_at: new Date().toISOString() };
@@ -161,6 +202,10 @@ function buildShell() {
   brand.appendChild(el("span", "wordmark", "Raku"));
   rail.appendChild(brand);
   var scroll = el("div", "rail-scroll");
+  var g0 = el("div", "group");
+  g0.appendChild(el("div", "group-head", "Ansichten"));
+  ui.views = el("nav", "nav");
+  g0.appendChild(ui.views);
   var g1 = el("div", "group");
   g1.appendChild(el("div", "group-head", "Aufgaben"));
   ui.nav = el("nav", "nav");
@@ -169,12 +214,21 @@ function buildShell() {
   g2.appendChild(el("div", "group-head", "Listen"));
   ui.lists = el("nav", "nav");
   g2.appendChild(ui.lists);
+  scroll.appendChild(g0);
   scroll.appendChild(g1);
   scroll.appendChild(g2);
   rail.appendChild(scroll);
 
+  var qn = el("div", "quick");
+  ui.quick = el("input", "inp inp-quick");
+  ui.quick.type = "text"; ui.quick.placeholder = "Schnellnotiz\u2026";
+  ui.quick.setAttribute("aria-label", "Schnellnotiz"); ui.quick.autocomplete = "off";
+  qn.appendChild(ui.quick);
+  rail.appendChild(qn);
+
   var main = el("main", "main");
-  ui.view = el("div", "view");
+  ui.main = main;
+  ui.view = el("div", "view view-tasks");
   ui.view.appendChild(el("div", "head"));
   ui.title = el("h1", "title");
   ui.sub = el("p", "sub");
@@ -233,6 +287,9 @@ function buildShell() {
 
   ui.form.addEventListener("submit", function (e) { e.preventDefault(); submitAdd(); });
   ui.fTitle.addEventListener("input", function () { ui.fErr.textContent = ""; });
+  ui.quick.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitQuick(); }
+  });
 }
 
 function navButton(label, count, active, attr, val) {
@@ -240,14 +297,15 @@ function navButton(label, count, active, attr, val) {
   b.type = "button";
   b.setAttribute(attr, val);
   b.appendChild(el("span", "link-t", label));
-  b.appendChild(el("span", "count", String(count)));
+  if (count !== null) b.appendChild(el("span", "count", String(count)));
   return b;
 }
 
-function playEnter() {
-  ui.view.classList.remove("enter");
-  void ui.view.offsetWidth;
-  ui.view.classList.add("enter");
+function playEnter(root) {
+  var r = root || (views[state.view] && views[state.view].root) || ui.view;
+  r.classList.remove("enter");
+  void r.offsetWidth;
+  r.classList.add("enter");
 }
 
 // --- rows ---
@@ -332,28 +390,48 @@ function validate(rawTitle, rawDue) {
   return { title: title, due: due };
 }
 
-// Synchronous, never calls invoke. Does not touch the add form or an open edit form.
+// Synchronous, never calls invoke. Rail first, then the active view's update().
 function render() {
   if (!ui.view) return;
-  ui.error.hidden = !initError;
-  if (initError) ui.errorMsg.textContent = initError;
-  ui.form.hidden = !!initError;
-
   // a list that no longer has tasks falls back to the filter view
-  if (state.list !== null && listNames().indexOf(state.list) < 0) { state.list = null; playEnter(); }
+  if (state.list !== null && listNames().indexOf(state.list) < 0) {
+    state.list = null;
+    if (state.view === "tasks") playEnter();
+  }
   if (state.editId !== null && !findTask(state.editId)) { state.editId = null; editNode = null; }
+  renderRail();
+  var v = views[state.view];
+  if (v && v.inst) v.inst.update();
+}
 
+function renderRail() {
+  ui.views.textContent = "";
+  VIEW_DEFS.forEach(function (d) {
+    var v = views[d.id];
+    if (!v) return;
+    var count = d.id === "tasks" ? countFor("open") : d.id === "notes" ? state.notes.length : null;
+    ui.views.appendChild(navButton(v.label || d.label, count, state.view === d.id, "data-view", d.id));
+  });
+  var tv = state.view === "tasks";
   ui.nav.textContent = "";
   FILTERS.forEach(function (f) {
-    ui.nav.appendChild(navButton(f.label, countFor(f.id), f.id === state.filter && state.list === null, "data-filter", f.id));
+    ui.nav.appendChild(navButton(f.label, countFor(f.id), tv && f.id === state.filter && state.list === null, "data-filter", f.id));
   });
   ui.lists.textContent = "";
   var names = listNames();
   if (!names.length && ready) ui.lists.appendChild(el("div", "rail-empty", "Noch keine Listen"));
   names.forEach(function (n) {
-    ui.lists.appendChild(navButton(n, openCountIn(n), state.list === n, "data-list", n));
+    ui.lists.appendChild(navButton(n, openCountIn(n), tv && state.list === n, "data-list", n));
   });
+}
 
+// Task view update. Does not touch the add form or an open edit form.
+function renderTasks() {
+  ui.error.hidden = !initError;
+  if (initError) ui.errorMsg.textContent = initError;
+  ui.form.hidden = !!initError;
+
+  var names = listNames();
   ui.dl.textContent = "";
   var dlNames = names.slice();
   if (dlNames.indexOf(DEFAULT_LIST) < 0) dlNames.unshift(DEFAULT_LIST);
@@ -381,18 +459,78 @@ function render() {
   ui.empty.hidden = !ready || vis.length > 0 || !!initError;
 }
 
-// --- view switching (no invoke, no await) ---
+// --- view registry and switching (no invoke, no await) ---
+var views = {};
+
+// mount(root) -> { update() }; called lazily on first show, update() on every render() while active.
+function registerView(id, label, mount) {
+  views[id] = { id: id, label: label, mount: mount, root: null, inst: null };
+  if (ui.view) render();
+}
+
+function switchTo(id) {
+  var v = views[id];
+  if (!v) return;
+  if (!v.root) {
+    var root = el("div", "view view-" + id);
+    root.hidden = true;
+    ui.main.appendChild(root);
+    try {
+      v.inst = v.mount(root) || { update: function () {} };
+    } catch (x) {
+      ui.main.removeChild(root);
+      toast("Ansicht konnte nicht geladen werden: " + errText(x));
+      return;
+    }
+    v.root = root;
+  }
+  state.editId = null; editNode = null;
+  Object.keys(views).forEach(function (k) { if (views[k].root) views[k].root.hidden = k !== id; });
+  state.view = id;
+  render();
+  playEnter(v.root);
+}
+
 function switchView(list, filter) {
   state.list = list;
   if (filter) state.filter = filter;
-  state.editId = null; editNode = null;
   if (list !== null) ui.fList.value = list;
-  render();
-  playEnter();
+  switchTo("tasks");
+}
+
+// Jump to a task: tasks view, filters cleared so it is visible, scrolled into view, edit form open.
+function openTask(id) {
+  var t = findTask(id);
+  if (!t || t.id < 0) return;
+  state.list = null; state.filter = "all";
+  switchTo("tasks");
+  startEdit(id);
+  if (editNode && editNode.scrollIntoView) editNode.scrollIntoView({ block: "center" });
 }
 
 // --- mutations (optimistic) ---
 var tempId = 0;
+
+// Optimistic add. Resolves with the saved task, or null after reverting (toast already shown).
+function addTask(title, list, prio, due) {
+  var tmp = { id: --tempId, title: title, list: list, priority: prio, due: due, done: false, created_at: "" };
+  state.tasks.push(tmp);
+  render();
+  return api("add_task", { title: tmp.title, list: tmp.list, priority: tmp.priority, due: tmp.due }).then(function (real) {
+    var i = state.tasks.indexOf(tmp);
+    if (findTask(real.id)) { if (i >= 0) state.tasks.splice(i, 1); }
+    else if (i >= 0) state.tasks[i] = real;
+    else state.tasks.push(real);
+    render();
+    return real;
+  }, function (err) {
+    var i = state.tasks.indexOf(tmp);
+    if (i >= 0) state.tasks.splice(i, 1);
+    render();
+    toast("Hinzufügen fehlgeschlagen: " + errText(err));
+    return null;
+  });
+}
 
 function submitAdd() {
   var v = validate(ui.fTitle.value, ui.fDue.value);
@@ -400,21 +538,20 @@ function submitAdd() {
   ui.fErr.textContent = "";
   var list = ui.fList.value.trim() || DEFAULT_LIST;
   var prio = parseInt(ui.fPrio.value, 10) || 0;
-  var tmp = { id: --tempId, title: v.title, list: list, priority: prio, due: v.due, done: false, created_at: "" };
-  state.tasks.push(tmp);
   ui.fTitle.value = ""; ui.fDue.value = ""; ui.fList.value = list;
-  render();
+  addTask(v.title, list, prio, v.due);
   ui.fTitle.focus();
-  api("add_task", { title: tmp.title, list: tmp.list, priority: tmp.priority, due: tmp.due }).then(function (real) {
-    var i = state.tasks.indexOf(tmp);
-    if (i >= 0) state.tasks[i] = real;
-    else if (!findTask(real.id)) state.tasks.push(real);
-    render();
-  }, function (err) {
-    var i = state.tasks.indexOf(tmp);
-    if (i >= 0) state.tasks.splice(i, 1);
-    render();
-    toast("Hinzufügen fehlgeschlagen: " + errText(err));
+}
+
+function submitQuick() {
+  var body = ui.quick.value;
+  if (!body.trim()) return;
+  if (typeof addNote !== "function") { toast("Notizen sind nicht verfügbar."); return; }
+  ui.quick.value = "";
+  ui.quick.focus();
+  addNote(body).then(function (note) {
+    if (note) toast("Notiz gespeichert");
+    else if (!ui.quick.value) ui.quick.value = body; // failed: give the text back
   });
 }
 
@@ -477,6 +614,8 @@ function saveEdit(id, title, list, prio, due) {
 document.addEventListener("click", function (e) {
   var t = e.target;
   if (!t.closest) return;
+  var vw = t.closest("[data-view]");
+  if (vw) return switchTo(vw.getAttribute("data-view"));
   var f = t.closest("[data-filter]");
   if (f) return switchView(null, f.getAttribute("data-filter"));
   var l = t.closest("[data-list]");
@@ -493,8 +632,34 @@ document.addEventListener("click", function (e) {
   }
 });
 
+document.addEventListener("keydown", function (e) {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "N" || e.key === "n")) {
+    e.preventDefault();
+    if (ui.quick) { ui.quick.focus(); ui.quick.select(); }
+  }
+});
+
+function loadNotes() {
+  api("list_notes").then(function (notes) {
+    var loaded = (Array.isArray(notes) ? notes : []).filter(function (n) { return !notesGone[n.id]; });
+    // keep notes added/edited while the load was pending (temp rows, newer local versions)
+    var cur = {};
+    state.notes.forEach(function (n) { cur[n.id] = n; });
+    var have = {};
+    loaded = loaded.map(function (n) { have[n.id] = 1; return cur[n.id] || n; });
+    state.notes = loaded.concat(state.notes.filter(function (n) { return !have[n.id]; }));
+    notesReady = true; notesGone = {};
+    render();
+  }, function (err) {
+    notesError = errText(err);
+    notesReady = true;
+    render();
+  });
+}
+
 function start() {
   buildShell();
+  views.tasks = { id: "tasks", label: "Aufgaben", mount: null, root: ui.view, inst: { update: renderTasks } };
   render();
   api("init").then(function (tasks) {
     var loaded = Array.isArray(tasks) ? tasks : [];
@@ -504,10 +669,12 @@ function start() {
     state.tasks = loaded.concat(state.tasks.filter(function (t) { return !have[t.id]; }));
     ready = true;
     render();
+    loadNotes();
   }, function (err) {
     initError = errText(err);
     ready = true;
     render();
+    loadNotes();
   });
 }
 
