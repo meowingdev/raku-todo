@@ -11,6 +11,9 @@ pub struct Task {
     pub due: Option<String>,
     pub done: bool,
     pub created_at: i64,
+    pub due_time: Option<String>,
+    pub remind_at: Option<String>,
+    pub reminded: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -75,10 +78,60 @@ fn row_to_task(r: &rusqlite::Row) -> rusqlite::Result<Task> {
         due: r.get(4)?,
         done: r.get::<_, i64>(5)? != 0,
         created_at: r.get(6)?,
+        due_time: r.get(7)?,
+        remind_at: r.get(8)?,
+        reminded: r.get::<_, i64>(9)? != 0,
     })
 }
 
-const COLS: &str = "id, title, list, priority, due, done, created_at";
+const COLS: &str = "id, title, list, priority, due, done, created_at, due_time, remind_at, reminded";
+
+fn is_hhmm(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && b[0].is_ascii_digit()
+        && b[1].is_ascii_digit()
+        && b[3].is_ascii_digit()
+        && b[4].is_ascii_digit()
+        && ((b[0] - b'0') * 10 + (b[1] - b'0')) <= 23
+        && ((b[3] - b'0') * 10 + (b[4] - b'0')) <= 59
+}
+
+fn is_date_shape(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+}
+
+fn validate_times(due: Option<&str>, due_time: Option<&str>, remind_at: Option<&str>) -> Result<(), String> {
+    if let Some(t) = due_time {
+        if !is_hhmm(t) {
+            return Err("Invalid time".to_string());
+        }
+        if due.map_or(true, |d| d.is_empty()) {
+            return Err("A time requires a due date".to_string());
+        }
+    }
+    if let Some(r) = remind_at {
+        let ok = r.len() == 16 && r.is_char_boundary(10) && is_date_shape(&r[..10]) && &r[10..11] == " " && is_hhmm(&r[11..]);
+        if !ok {
+            return Err("Invalid reminder".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn has_column(conn: &Connection, table: &str, col: &str) -> Result<bool, String> {
+    let mut st = conn.prepare(&format!("PRAGMA table_info({table})")).map_err(err)?;
+    let names = st.query_map([], |r| r.get::<_, String>(1)).map_err(err)?;
+    for n in names {
+        if n.map_err(err)? == col {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 impl Store {
     /// Single place where the database is opened (encryption can be added here later).
@@ -100,6 +153,15 @@ impl Store {
             [],
         )
         .map_err(err)?;
+        for (col, def) in [
+            ("due_time", "TEXT"),
+            ("remind_at", "TEXT"),
+            ("reminded", "INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            if !has_column(&conn, "tasks", col)? {
+                conn.execute(&format!("ALTER TABLE tasks ADD COLUMN {col} {def}"), []).map_err(err)?;
+            }
+        }
         conn.execute(
             "CREATE TABLE IF NOT EXISTS notes (
                 id INTEGER PRIMARY KEY,
@@ -128,34 +190,76 @@ impl Store {
             .map_err(err)
     }
 
-    pub fn add(&self, title: &str, list: &str, priority: u8, due: Option<&str>) -> Result<Task, String> {
+    pub fn add(
+        &self,
+        title: &str,
+        list: &str,
+        priority: u8,
+        due: Option<&str>,
+        due_time: Option<&str>,
+        remind_at: Option<&str>,
+    ) -> Result<Task, String> {
         let (title, list) = validate(title, list, priority)?;
+        validate_times(due, due_time, remind_at)?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|e| e.to_string())?
             .as_secs() as i64;
         self.conn
             .execute(
-                "INSERT INTO tasks (title, list, priority, due, done, created_at) VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-                rusqlite::params![title, list, priority, due, now],
+                "INSERT INTO tasks (title, list, priority, due, done, created_at, due_time, remind_at, reminded) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, 0)",
+                rusqlite::params![title, list, priority, due, now, due_time, remind_at],
             )
             .map_err(err)?;
         self.get(self.conn.last_insert_rowid())
     }
 
-    pub fn update(&self, id: i64, title: &str, list: &str, priority: u8, due: Option<&str>) -> Result<Task, String> {
+    pub fn update(
+        &self,
+        id: i64,
+        title: &str,
+        list: &str,
+        priority: u8,
+        due: Option<&str>,
+        due_time: Option<&str>,
+        remind_at: Option<&str>,
+    ) -> Result<Task, String> {
         let (title, list) = validate(title, list, priority)?;
+        validate_times(due, due_time, remind_at)?;
+        // reminded is reset only when remind_at actually changes
         let n = self
             .conn
             .execute(
-                "UPDATE tasks SET title = ?1, list = ?2, priority = ?3, due = ?4 WHERE id = ?5",
-                rusqlite::params![title, list, priority, due, id],
+                "UPDATE tasks SET title = ?1, list = ?2, priority = ?3, due = ?4, due_time = ?5,
+                 reminded = CASE WHEN remind_at IS ?6 THEN reminded ELSE 0 END,
+                 remind_at = ?6 WHERE id = ?7",
+                rusqlite::params![title, list, priority, due, due_time, remind_at, id],
             )
             .map_err(err)?;
         if n == 0 {
             return Err("Task not found".to_string());
         }
         self.get(id)
+    }
+
+    // Used by the reminder thread added in a later task.
+    #[allow(dead_code)]
+    /// Tasks whose reminder is due (`remind_at <= now`, both "YYYY-MM-DD HH:MM") and not yet fired.
+    pub fn list_due_reminders(&self, now: &str) -> Result<Vec<Task>, String> {
+        let mut st = self
+            .conn
+            .prepare(&format!(
+                "SELECT {COLS} FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?1 AND reminded = 0 ORDER BY remind_at, id"
+            ))
+            .map_err(err)?;
+        let rows = st.query_map([now], row_to_task).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    #[allow(dead_code)]
+    pub fn mark_reminded(&self, id: i64) -> Result<(), String> {
+        self.conn.execute("UPDATE tasks SET reminded = 1 WHERE id = ?1", [id]).map_err(err)?;
+        Ok(())
     }
 
     pub fn set_done(&self, id: i64, done: bool) -> Result<(), String> {
@@ -244,7 +348,7 @@ mod tests {
     fn add_then_list_roundtrips() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let a = s.add("  Milch kaufen ", "", 2, Some("2026-12-24")).unwrap();
+        let a = s.add("  Milch kaufen ", "", 2, Some("2026-12-24"), None, None).unwrap();
         assert_eq!(a.title, "Milch kaufen");
         assert_eq!(a.list, "Inbox");
         assert_eq!(a.priority, 2);
@@ -258,8 +362,8 @@ mod tests {
     fn empty_title_rejected() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        assert!(s.add("", "Inbox", 0, None).is_err());
-        assert!(s.add("   ", "Inbox", 0, None).is_err());
+        assert!(s.add("", "Inbox", 0, None, None, None).is_err());
+        assert!(s.add("   ", "Inbox", 0, None, None, None).is_err());
         assert!(s.list_all().unwrap().is_empty());
     }
 
@@ -267,8 +371,8 @@ mod tests {
     fn priority_above_3_rejected() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        assert!(s.add("x", "Inbox", 4, None).is_err());
-        assert!(s.add("x", "Inbox", 3, None).is_ok());
+        assert!(s.add("x", "Inbox", 4, None, None, None).is_err());
+        assert!(s.add("x", "Inbox", 3, None, None, None).is_ok());
     }
 
     #[test]
@@ -276,7 +380,7 @@ mod tests {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
         let title = format!("\u{697d} \u{2705} {}", "a".repeat(500));
-        s.add(&title, "Inbox", 0, None).unwrap();
+        s.add(&title, "Inbox", 0, None, None, None).unwrap();
         assert_eq!(s.list_all().unwrap()[0].title, title);
     }
 
@@ -295,8 +399,8 @@ mod tests {
     fn set_done_and_delete_work() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let a = s.add("a", "Inbox", 0, None).unwrap();
-        let b = s.add("b", "Inbox", 0, None).unwrap();
+        let a = s.add("a", "Inbox", 0, None, None, None).unwrap();
+        let b = s.add("b", "Inbox", 0, None, None, None).unwrap();
         s.set_done(a.id, true).unwrap();
         let all = s.list_all().unwrap();
         assert!(all.iter().find(|x| x.id == a.id).unwrap().done);
@@ -312,8 +416,8 @@ mod tests {
     fn update_changes_fields() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let a = s.add("alt", "Inbox", 0, None).unwrap();
-        let u = s.update(a.id, " neu ", "Arbeit", 3, Some("2027-01-01")).unwrap();
+        let a = s.add("alt", "Inbox", 0, None, None, None).unwrap();
+        let u = s.update(a.id, " neu ", "Arbeit", 3, Some("2027-01-01"), None, None).unwrap();
         assert_eq!(u.id, a.id);
         assert_eq!(u.title, "neu");
         assert_eq!(u.list, "Arbeit");
@@ -321,8 +425,8 @@ mod tests {
         assert_eq!(u.due.as_deref(), Some("2027-01-01"));
         assert_eq!(u.created_at, a.created_at);
         assert_eq!(s.list_all().unwrap(), vec![u]);
-        assert!(s.update(a.id, " ", "Inbox", 0, None).is_err());
-        assert!(s.update(a.id, "x", "Inbox", 9, None).is_err());
+        assert!(s.update(a.id, " ", "Inbox", 0, None, None, None).is_err());
+        assert!(s.update(a.id, "x", "Inbox", 9, None, None, None).is_err());
     }
 
     #[test]
@@ -401,7 +505,7 @@ mod tests {
     fn notes_do_not_touch_tasks() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let task = s.add("Task", "Inbox", 0, None).unwrap();
+        let task = s.add("Task", "Inbox", 0, None, None, None).unwrap();
         let n = s.add_note("Note").unwrap();
         s.delete_note(n.id).unwrap();
         assert_eq!(s.list_all().unwrap(), vec![task]);
@@ -430,5 +534,114 @@ mod tests {
         let s = Store::open(&t.0).unwrap();
         assert_eq!(s.list_all().unwrap().len(), 1);
         assert_eq!(s.add_note("hallo").unwrap().body, "hallo");
+    }
+
+    fn old_schema_db(path: &Path) {
+        let c = Connection::open(path).unwrap();
+        c.execute(
+            "CREATE TABLE tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                list TEXT NOT NULL DEFAULT 'Inbox',
+                priority INTEGER NOT NULL DEFAULT 0,
+                due TEXT,
+                done INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )",
+            [],
+        )
+        .unwrap();
+        c.execute("INSERT INTO tasks (title, due, created_at) VALUES ('alt', '2026-12-20', 1)", []).unwrap();
+    }
+
+    #[test]
+    fn migration_keeps_rows_and_adds_columns() {
+        let t = Tmp::new();
+        old_schema_db(&t.0);
+        let s = Store::open(&t.0).unwrap();
+        let all = s.list_all().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].title, "alt");
+        assert_eq!(all[0].due.as_deref(), Some("2026-12-20"));
+        assert_eq!(all[0].due_time, None);
+        assert_eq!(all[0].remind_at, None);
+        assert!(!all[0].reminded);
+        drop(s);
+        // opening a second time must not fail on existing columns
+        let s = Store::open(&t.0).unwrap();
+        assert_eq!(s.list_all().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn due_time_requires_due_and_is_validated() {
+        let t = Tmp::new();
+        let s = Store::open(&t.0).unwrap();
+        assert!(s.add("x", "Inbox", 0, None, Some("09:05"), None).is_err());
+        let ok = s.add("x", "Inbox", 0, Some("2026-12-20"), Some("09:05"), None).unwrap();
+        assert_eq!(ok.due_time.as_deref(), Some("09:05"));
+        assert!(s.add("x", "Inbox", 0, Some("2026-12-20"), Some("23:59"), None).is_ok());
+        assert!(s.add("x", "Inbox", 0, Some("2026-12-20"), Some("00:00"), None).is_ok());
+        for bad in ["24:00", "9:05", "09:60", "09:5", "09:05:00", "ab:cd", "", " 09:05"] {
+            let e = s.add("x", "Inbox", 0, Some("2026-12-20"), Some(bad), None).unwrap_err();
+            assert_eq!(e, "Invalid time", "{bad}");
+        }
+        assert_eq!(
+            s.add("x", "Inbox", 0, None, Some("09:05"), None).unwrap_err(),
+            "A time requires a due date"
+        );
+        assert!(s.update(ok.id, "x", "Inbox", 0, None, Some("09:05"), None).is_err());
+        assert!(s.update(ok.id, "x", "Inbox", 0, Some("2026-12-20"), Some("24:00"), None).is_err());
+        assert_eq!(s.list_all().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn remind_at_is_validated() {
+        let t = Tmp::new();
+        let s = Store::open(&t.0).unwrap();
+        assert!(s.add("x", "Inbox", 0, None, None, Some("2026-12-20 09:05")).is_ok());
+        for bad in ["2026-12-20", "2026-12-20T09:05", "2026-12-20 24:00", "2026-12-20 9:05", "26-12-20 09:05", "2026-12-20 09:05:00", ""] {
+            let e = s.add("x", "Inbox", 0, None, None, Some(bad)).unwrap_err();
+            assert_eq!(e, "Invalid reminder", "{bad}");
+        }
+        assert_eq!(s.list_all().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn list_due_reminders_filters_and_mark_reminded_works() {
+        let t = Tmp::new();
+        let s = Store::open(&t.0).unwrap();
+        let past = s.add("past", "Inbox", 0, None, None, Some("2026-12-20 08:00")).unwrap();
+        let same = s.add("same", "Inbox", 0, None, None, Some("2026-12-20 08:00")).unwrap();
+        let exact = s.add("exact", "Inbox", 0, None, None, Some("2026-12-20 09:00")).unwrap();
+        let _future = s.add("future", "Inbox", 0, None, None, Some("2026-12-20 09:01")).unwrap();
+        let _none = s.add("none", "Inbox", 0, None, None, None).unwrap();
+        let due = s.list_due_reminders("2026-12-20 09:00").unwrap();
+        let ids: Vec<i64> = due.iter().map(|x| x.id).collect();
+        assert_eq!(ids, vec![past.id, same.id, exact.id]);
+        s.mark_reminded(past.id).unwrap();
+        let ids: Vec<i64> = s.list_due_reminders("2026-12-20 09:00").unwrap().iter().map(|x| x.id).collect();
+        assert_eq!(ids, vec![same.id, exact.id]);
+        assert!(s.list_all().unwrap().iter().find(|x| x.id == past.id).unwrap().reminded);
+        assert_eq!(s.list_due_reminders("2026-12-19 23:59").unwrap().len(), 0);
+    }
+
+    #[test]
+    fn editing_remind_at_resets_reminded() {
+        let t = Tmp::new();
+        let s = Store::open(&t.0).unwrap();
+        let a = s.add("a", "Inbox", 0, None, None, Some("2026-12-20 08:00")).unwrap();
+        s.mark_reminded(a.id).unwrap();
+        // unrelated edit keeps the flag
+        let u = s.update(a.id, "a2", "Inbox", 0, None, None, Some("2026-12-20 08:00")).unwrap();
+        assert!(u.reminded);
+        // changed reminder resets it
+        let u = s.update(a.id, "a2", "Inbox", 0, None, None, Some("2026-12-21 08:00")).unwrap();
+        assert!(!u.reminded);
+        assert_eq!(u.remind_at.as_deref(), Some("2026-12-21 08:00"));
+        assert_eq!(s.list_due_reminders("2026-12-21 08:00").unwrap().len(), 1);
+        // clearing the reminder
+        let u = s.update(a.id, "a2", "Inbox", 0, None, None, None).unwrap();
+        assert_eq!(u.remind_at, None);
+        assert_eq!(s.list_due_reminders("2030-01-01 00:00").unwrap().len(), 0);
     }
 }

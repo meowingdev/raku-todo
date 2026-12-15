@@ -40,8 +40,16 @@ pub fn init(db: State<Db>) -> Result<Vec<Task>, String> {
 }
 
 #[tauri::command]
-pub fn add_task(db: State<Db>, title: String, list: String, priority: u8, due: Option<String>) -> Result<Task, String> {
-    with_store(&db, |s| s.add(&title, &list, priority, due.as_deref()))
+pub fn add_task(
+    db: State<Db>,
+    title: String,
+    list: String,
+    priority: u8,
+    due: Option<String>,
+    due_time: Option<String>,
+    remind_at: Option<String>,
+) -> Result<Task, String> {
+    with_store(&db, |s| s.add(&title, &list, priority, due.as_deref(), due_time.as_deref(), remind_at.as_deref()))
 }
 
 #[tauri::command]
@@ -52,8 +60,12 @@ pub fn update_task(
     list: String,
     priority: u8,
     due: Option<String>,
+    due_time: Option<String>,
+    remind_at: Option<String>,
 ) -> Result<Task, String> {
-    with_store(&db, |s| s.update(id, &title, &list, priority, due.as_deref()))
+    with_store(&db, |s| {
+        s.update(id, &title, &list, priority, due.as_deref(), due_time.as_deref(), remind_at.as_deref())
+    })
 }
 
 #[tauri::command]
@@ -107,6 +119,26 @@ mod tests {
         let (_s, tasks) = init_in(&d).unwrap();
         assert!(tasks.is_empty());
         assert!(d.join("todo.db").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn init_in_old_schema_db_keeps_tasks() {
+        let d = tmp_dir("oldschema");
+        std::fs::create_dir_all(&d).unwrap();
+        {
+            let c = rusqlite::Connection::open(d.join("todo.db")).unwrap();
+            c.execute(
+                "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, list TEXT NOT NULL DEFAULT 'Inbox', priority INTEGER NOT NULL DEFAULT 0, due TEXT, done INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+                [],
+            )
+            .unwrap();
+            c.execute("INSERT INTO tasks (title, created_at) VALUES ('alt', 1)", []).unwrap();
+        }
+        let (_s, tasks) = init_in(&d).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].title, "alt");
+        assert_eq!(tasks[0].remind_at, None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
