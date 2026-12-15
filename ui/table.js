@@ -4,7 +4,7 @@
 // Pure helpers first (testable with node), DOM below.
 
 var TBL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-var TBL_PRIO_LABELS = ["Keine", "Niedrig", "Mittel", "Hoch"];
+var TBL_PRIO_LABELS = ["None", "Low", "Medium", "High"];
 
 // --- pure helpers ---
 // Valid due date string or null (invalid/missing/impossible dates such as 2026-02-31 count as null).
@@ -103,11 +103,11 @@ function tblFmtCreated(t) {
 if (typeof registerView === "function") (function () {
   var COLUMNS = [
     { key: "status", label: "Status", cls: "c-status" },
-    { key: "title", label: "Titel", cls: "c-title" },
-    { key: "list", label: "Liste", cls: "c-list" },
-    { key: "prio", label: "Priorität", cls: "c-prio" },
-    { key: "due", label: "Fällig", cls: "c-due" },
-    { key: "created", label: "Erstellt", cls: "c-created" },
+    { key: "title", label: "Title", cls: "c-title" },
+    { key: "list", label: "List", cls: "c-list" },
+    { key: "prio", label: "Priority", cls: "c-prio" },
+    { key: "due", label: "Due", cls: "c-due" },
+    { key: "created", label: "Created", cls: "c-created" },
   ];
   var sort = { key: null, dir: "asc" };
   var f = { text: "", status: "all" };
@@ -121,24 +121,24 @@ if (typeof registerView === "function") (function () {
 
   function mount(root) {
     root.appendChild(el("div", "head"));
-    root.appendChild(el("h1", "title", "Tabelle"));
+    root.appendChild(el("h1", "title", "Table"));
     v.sub = el("p", "sub");
     root.appendChild(v.sub);
 
     v.error = el("div", "error");
     v.error.hidden = true;
-    v.error.appendChild(el("div", "error-t", "Fehler beim Start"));
+    v.error.appendChild(el("div", "error-t", "Error on startup"));
     v.errorMsg = el("p", "error-m");
     v.error.appendChild(v.errorMsg);
     root.appendChild(v.error);
 
     var bar = el("div", "tbl-bar");
     v.q = el("input", "inp tbl-q");
-    v.q.type = "text"; v.q.placeholder = "Filtern nach Titel oder Liste…";
-    v.q.setAttribute("aria-label", "Filtern"); v.q.autocomplete = "off";
+    v.q.type = "text"; v.q.placeholder = "Filter by title or list…";
+    v.q.setAttribute("aria-label", "Filter"); v.q.autocomplete = "off";
     v.sel = el("select", "inp inp-sel tbl-sel");
     v.sel.setAttribute("aria-label", "Status");
-    [["all", "Alle"], ["open", "Offen"], ["done", "Erledigt"]].forEach(function (o) {
+    [["all", "All"], ["open", "Open"], ["done", "Done"]].forEach(function (o) {
       var op = el("option", "", o[1]); op.value = o[0]; v.sel.appendChild(op);
     });
     bar.appendChild(v.q); bar.appendChild(v.sel);
@@ -162,7 +162,7 @@ if (typeof registerView === "function") (function () {
     });
     var thA = el("th", "c-acts");
     thA.scope = "col";
-    thA.appendChild(el("span", "sr-only", "Aktionen"));
+    thA.appendChild(el("span", "sr-only", "Actions"));
     htr.appendChild(thA);
     thead.appendChild(htr);
     table.appendChild(thead);
@@ -192,7 +192,7 @@ if (typeof registerView === "function") (function () {
     var chk = el("button", "check" + (t.done ? " on" : ""));
     chk.type = "button";
     chk.setAttribute("data-role", "toggle");
-    chk.setAttribute("aria-label", t.done ? "Als offen markieren" : "Als erledigt markieren");
+    chk.setAttribute("aria-label", t.done ? "Mark as open" : "Mark as done");
     chk.setAttribute("aria-pressed", t.done ? "true" : "false");
     chk.disabled = pending;
     chk.addEventListener("click", function () { toggleTask(t.id); });
@@ -218,7 +218,7 @@ if (typeof registerView === "function") (function () {
     tr.appendChild(dc);
     tr.appendChild(el("td", "c-created num", tblFmtCreated(t)));
 
-    var del = el("button", "act act-del", "Löschen");
+    var del = el("button", "act act-del", "Delete");
     del.type = "button";
     del.setAttribute("data-role", "delete");
     del.disabled = pending;
@@ -229,7 +229,7 @@ if (typeof registerView === "function") (function () {
 
   function update() {
     var rows = sortTasks(filterTasks(state.tasks, f.text, f.status), sort.key, sort.dir);
-    v.sub.textContent = ready ? rows.length + " angezeigt · " + state.tasks.length + " gesamt" : "";
+    v.sub.textContent = ready ? rows.length + " shown · " + state.tasks.length + " total" : "";
     v.error.hidden = !initError;
     if (initError) v.errorMsg.textContent = initError;
 
@@ -250,7 +250,7 @@ if (typeof registerView === "function") (function () {
     var frag = document.createDocumentFragment();
     rows.forEach(function (t) { frag.appendChild(buildRow(t)); });
     if (ready && !rows.length && !(initError && !state.tasks.length)) {
-      var tr0 = el("tr", "tbl-empty"), td = el("td", "", state.tasks.length ? "Keine Treffer" : "Keine Aufgaben");
+      var tr0 = el("tr", "tbl-empty"), td = el("td", "", state.tasks.length ? "No matches" : "No tasks");
       td.colSpan = COLUMNS.length + 1;
       tr0.appendChild(td);
       frag.appendChild(tr0);
@@ -263,7 +263,7 @@ if (typeof registerView === "function") (function () {
     }
   }
 
-  registerView("table", "Tabelle", mount);
+  registerView("table", "Table", mount);
 })();
 
 if (typeof module !== "undefined") {

@@ -7,22 +7,22 @@ var notesReady = false; // true once list_notes has settled
 var notesError = null;
 var notesGone = {}; // ids deleted while list_notes was still pending
 var VIEW_DEFS = [
-  { id: "tasks", label: "Aufgaben" },
-  { id: "notes", label: "Notizen" },
-  { id: "table", label: "Tabelle" },
+  { id: "tasks", label: "Tasks" },
+  { id: "notes", label: "Notes" },
+  { id: "table", label: "Table" },
   { id: "map", label: "Map" },
 ];
 
 var FILTERS = [
-  { id: "all", label: "Alle" },
-  { id: "open", label: "Offen" },
-  { id: "done", label: "Erledigt" },
+  { id: "all", label: "All" },
+  { id: "open", label: "Open" },
+  { id: "done", label: "Done" },
 ];
 var PRIOS = [
-  { v: 0, label: "Keine", cls: "" },
-  { v: 1, label: "Niedrig", cls: "p1" },
-  { v: 2, label: "Mittel", cls: "p2" },
-  { v: 3, label: "Hoch", cls: "p3" },
+  { v: 0, label: "None", cls: "" },
+  { v: 1, label: "Low", cls: "p1" },
+  { v: 2, label: "Medium", cls: "p2" },
+  { v: 3, label: "High", cls: "p3" },
 ];
 var DEFAULT_LIST = "Inbox";
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,15 +35,15 @@ var api = (function () {
     if (tauri.core && tauri.core.invoke) {
       return function (cmd, args) { return tauri.core.invoke(cmd, args); };
     }
-    return function () { return Promise.reject("Tauri-API nicht verfügbar (window.__TAURI__.core.invoke fehlt)."); };
+    return function () { return Promise.reject("Tauri API not available (window.__TAURI__.core.invoke is missing)."); };
   }
   var fakeId = 0, mem = [], fakeNoteId = 0, notes = [];
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
   function nowSecs() { return Math.floor(Date.now() / 1000); }
   function checkNote(body) {
     var b = String(body).trim();
-    if (!b) return { err: "Notiz darf nicht leer sein" };
-    if (Array.from(b).length > 20000) return { err: "Notiz ist zu lang" };
+    if (!b) return { err: "Note must not be empty" };
+    if (Array.from(b).length > 20000) return { err: "Note is too long" };
     return { body: b };
   }
   return function (cmd, a) {
@@ -70,7 +70,7 @@ var api = (function () {
       }
       c = checkNote(a.body);
       if (c.err) return Promise.reject(c.err);
-      if (i === notes.length) return Promise.reject("Notiz nicht gefunden");
+      if (i === notes.length) return Promise.reject("Note not found");
       notes[i].body = c.body; notes[i].updated_at = nowSecs();
       return Promise.resolve(copy(notes[i]));
     }
@@ -81,7 +81,7 @@ var api = (function () {
       return Promise.resolve(JSON.parse(JSON.stringify(t)));
     }
     for (i = 0; i < mem.length; i++) if (mem[i].id === a.id) break;
-    if (i === mem.length) return Promise.reject("Aufgabe nicht gefunden");
+    if (i === mem.length) return Promise.reject("Task not found");
     if (cmd === "update_task") {
       mem[i].title = a.title.trim(); mem[i].list = a.list.trim() || DEFAULT_LIST;
       mem[i].priority = a.priority; mem[i].due = a.due;
@@ -89,7 +89,7 @@ var api = (function () {
     }
     if (cmd === "set_done") { mem[i].done = !!a.done; return Promise.resolve(); }
     if (cmd === "delete_task") { mem.splice(i, 1); return Promise.resolve(); }
-    return Promise.reject("Unbekannter Befehl");
+    return Promise.reject("Unknown command");
   };
 })();
 
@@ -134,7 +134,7 @@ function countFor(id) {
 function listNames() {
   var seen = {}, out = [];
   state.tasks.forEach(function (t) { if (!seen[t.list]) { seen[t.list] = 1; out.push(t.list); } });
-  out.sort(function (a, b) { return a.localeCompare(b, "de"); });
+  out.sort(function (a, b) { return a.localeCompare(b, "en"); });
   return out;
 }
 
@@ -203,15 +203,15 @@ function buildShell() {
   rail.appendChild(brand);
   var scroll = el("div", "rail-scroll");
   var g0 = el("div", "group");
-  g0.appendChild(el("div", "group-head", "Ansichten"));
+  g0.appendChild(el("div", "group-head", "Views"));
   ui.views = el("nav", "nav");
   g0.appendChild(ui.views);
   var g1 = el("div", "group");
-  g1.appendChild(el("div", "group-head", "Aufgaben"));
+  g1.appendChild(el("div", "group-head", "Tasks"));
   ui.nav = el("nav", "nav");
   g1.appendChild(ui.nav);
   var g2 = el("div", "group");
-  g2.appendChild(el("div", "group-head", "Listen"));
+  g2.appendChild(el("div", "group-head", "Lists"));
   ui.lists = el("nav", "nav");
   g2.appendChild(ui.lists);
   scroll.appendChild(g0);
@@ -221,8 +221,8 @@ function buildShell() {
 
   var qn = el("div", "quick");
   ui.quick = el("input", "inp inp-quick");
-  ui.quick.type = "text"; ui.quick.placeholder = "Schnellnotiz\u2026";
-  ui.quick.setAttribute("aria-label", "Schnellnotiz"); ui.quick.autocomplete = "off";
+  ui.quick.type = "text"; ui.quick.placeholder = "Quick note\u2026";
+  ui.quick.setAttribute("aria-label", "Quick note"); ui.quick.autocomplete = "off";
   qn.appendChild(ui.quick);
   rail.appendChild(qn);
 
@@ -238,7 +238,7 @@ function buildShell() {
   ui.body = el("div", "body");
   ui.error = el("div", "error");
   ui.error.hidden = true;
-  ui.error.appendChild(el("div", "error-t", "Fehler beim Start"));
+  ui.error.appendChild(el("div", "error-t", "Error on startup"));
   ui.errorMsg = el("p", "error-m");
   ui.error.appendChild(ui.errorMsg);
   ui.body.appendChild(ui.error);
@@ -247,16 +247,16 @@ function buildShell() {
   ui.form = el("form", "add");
   ui.form.noValidate = true;
   ui.fTitle = el("input", "inp inp-title");
-  ui.fTitle.type = "text"; ui.fTitle.placeholder = "Neue Aufgabe";
-  ui.fTitle.setAttribute("aria-label", "Titel"); ui.fTitle.autocomplete = "off";
+  ui.fTitle.type = "text"; ui.fTitle.placeholder = "New task";
+  ui.fTitle.setAttribute("aria-label", "Title"); ui.fTitle.autocomplete = "off";
   ui.fList = el("input", "inp inp-list");
   ui.fList.type = "text"; ui.fList.value = DEFAULT_LIST; ui.fList.setAttribute("list", "lists-dl");
-  ui.fList.setAttribute("aria-label", "Liste"); ui.fList.autocomplete = "off";
+  ui.fList.setAttribute("aria-label", "List"); ui.fList.autocomplete = "off";
   ui.fPrio = buildPrioSelect(0);
-  ui.fPrio.setAttribute("aria-label", "Priorität");
+  ui.fPrio.setAttribute("aria-label", "Priority");
   ui.fDue = el("input", "inp inp-date");
-  ui.fDue.type = "date"; ui.fDue.setAttribute("aria-label", "Fällig am");
-  var btn = el("button", "btn-primary", "Hinzufügen");
+  ui.fDue.type = "date"; ui.fDue.setAttribute("aria-label", "Due on");
+  var btn = el("button", "btn-primary", "Add");
   btn.type = "submit";
   ui.fErr = el("div", "form-err");
   ui.fErr.setAttribute("role", "alert");
@@ -274,7 +274,7 @@ function buildShell() {
   ui.rows = el("div", "rows");
   ui.body.appendChild(ui.rows);
   ui.empty = el("div", "empty");
-  ui.empty.appendChild(el("div", "empty-t", "Keine Aufgaben"));
+  ui.empty.appendChild(el("div", "empty-t", "No tasks"));
   ui.body.appendChild(ui.empty);
 
   ui.view.appendChild(ui.body);
@@ -311,7 +311,7 @@ function playEnter(root) {
 // --- rows ---
 function prioMarker(p) {
   var d = el("span", "prio" + (PRIOS[p] && PRIOS[p].cls ? " " + PRIOS[p].cls : ""));
-  if (p > 0 && PRIOS[p]) d.title = "Priorität: " + PRIOS[p].label.toLowerCase();
+  if (p > 0 && PRIOS[p]) d.title = "Priority: " + PRIOS[p].label.toLowerCase();
   return d;
 }
 
@@ -324,7 +324,7 @@ function buildRow(t) {
   var chk = el("button", "check" + (t.done ? " on" : ""));
   chk.type = "button";
   chk.setAttribute("data-act", "toggle");
-  chk.setAttribute("aria-label", t.done ? "Als offen markieren" : "Als erledigt markieren");
+  chk.setAttribute("aria-label", t.done ? "Mark as open" : "Mark as done");
   chk.setAttribute("aria-pressed", t.done ? "true" : "false");
   chk.disabled = pending;
   row.appendChild(chk);
@@ -339,9 +339,9 @@ function buildRow(t) {
   row.appendChild(main);
 
   var acts = el("div", "row-acts");
-  var ed = el("button", "act", "Bearbeiten");
+  var ed = el("button", "act", "Edit");
   ed.type = "button"; ed.setAttribute("data-act", "edit"); ed.disabled = pending;
-  var del = el("button", "act act-del", "Löschen");
+  var del = el("button", "act act-del", "Delete");
   del.type = "button"; del.setAttribute("data-act", "delete"); del.disabled = pending;
   acts.appendChild(ed); acts.appendChild(del);
   row.appendChild(acts);
@@ -353,15 +353,15 @@ function buildEditRow(t) {
   row.noValidate = true;
   row.setAttribute("data-id", String(t.id));
   var fTitle = el("input", "inp inp-title"); fTitle.type = "text"; fTitle.value = t.title;
-  fTitle.setAttribute("aria-label", "Titel"); fTitle.autocomplete = "off";
+  fTitle.setAttribute("aria-label", "Title"); fTitle.autocomplete = "off";
   var fList = el("input", "inp inp-list"); fList.type = "text"; fList.value = t.list;
-  fList.setAttribute("list", "lists-dl"); fList.setAttribute("aria-label", "Liste"); fList.autocomplete = "off";
-  var fPrio = buildPrioSelect(t.priority); fPrio.setAttribute("aria-label", "Priorität");
+  fList.setAttribute("list", "lists-dl"); fList.setAttribute("aria-label", "List"); fList.autocomplete = "off";
+  var fPrio = buildPrioSelect(t.priority); fPrio.setAttribute("aria-label", "Priority");
   var fDue = el("input", "inp inp-date"); fDue.type = "date"; fDue.value = t.due || "";
-  fDue.setAttribute("aria-label", "Fällig am");
+  fDue.setAttribute("aria-label", "Due on");
   var err = el("div", "form-err"); err.setAttribute("role", "alert");
-  var save = el("button", "btn-primary btn-sm", "Speichern"); save.type = "submit";
-  var cancel = el("button", "act", "Abbrechen"); cancel.type = "button";
+  var save = el("button", "btn-primary btn-sm", "Save"); save.type = "submit";
+  var cancel = el("button", "act", "Cancel"); cancel.type = "button";
 
   var r1 = el("div", "add-row"); r1.appendChild(fTitle);
   var r2 = el("div", "add-row add-opts");
@@ -384,9 +384,9 @@ function buildEditRow(t) {
 
 function validate(rawTitle, rawDue) {
   var title = rawTitle.trim();
-  if (!title) return { error: "Bitte einen Titel eingeben." };
+  if (!title) return { error: "Please enter a title." };
   var due = rawDue ? rawDue : null;
-  if (due !== null && !DATE_RE.test(due)) return { error: "Ungültiges Datum." };
+  if (due !== null && !DATE_RE.test(due)) return { error: "Invalid date." };
   return { title: title, due: due };
 }
 
@@ -419,7 +419,7 @@ function renderRail() {
   });
   ui.lists.textContent = "";
   var names = listNames();
-  if (!names.length && ready) ui.lists.appendChild(el("div", "rail-empty", "Noch keine Listen"));
+  if (!names.length && ready) ui.lists.appendChild(el("div", "rail-empty", "No lists yet"));
   names.forEach(function (n) {
     ui.lists.appendChild(navButton(n, openCountIn(n), tv && state.list === n, "data-list", n));
   });
@@ -439,7 +439,7 @@ function renderTasks() {
 
   var vis = visibleTasks();
   ui.title.textContent = title();
-  ui.sub.textContent = ready ? vis.length + " angezeigt · " + state.tasks.length + " gesamt" : "";
+  ui.sub.textContent = ready ? vis.length + " shown · " + state.tasks.length + " total" : "";
 
   var ae = document.activeElement, keep = null;
   if (editNode && ae && editNode.contains(ae)) {
@@ -479,7 +479,7 @@ function switchTo(id) {
       v.inst = v.mount(root) || { update: function () {} };
     } catch (x) {
       ui.main.removeChild(root);
-      toast("Ansicht konnte nicht geladen werden: " + errText(x));
+      toast("Could not load view: " + errText(x));
       return;
     }
     v.root = root;
@@ -527,7 +527,7 @@ function addTask(title, list, prio, due) {
     var i = state.tasks.indexOf(tmp);
     if (i >= 0) state.tasks.splice(i, 1);
     render();
-    toast("Hinzufügen fehlgeschlagen: " + errText(err));
+    toast("Add failed: " + errText(err));
     return null;
   });
 }
@@ -546,11 +546,11 @@ function submitAdd() {
 function submitQuick() {
   var body = ui.quick.value;
   if (!body.trim()) return;
-  if (typeof addNote !== "function") { toast("Notizen sind nicht verfügbar."); return; }
+  if (typeof addNote !== "function") { toast("Notes are not available."); return; }
   ui.quick.value = "";
   ui.quick.focus();
   addNote(body).then(function (note) {
-    if (note) toast("Notiz gespeichert");
+    if (note) toast("Note saved");
     else if (!ui.quick.value) ui.quick.value = body; // failed: give the text back
   });
 }
@@ -565,7 +565,7 @@ function toggleTask(id) {
     var cur = findTask(id);
     if (cur) cur.done = prev;
     render();
-    toast("Speichern fehlgeschlagen: " + errText(err));
+    toast("Save failed: " + errText(err));
   });
 }
 
@@ -578,7 +578,7 @@ function deleteTask(id) {
   api("delete_task", { id: id }).then(null, function (err) {
     state.tasks.splice(Math.min(i, state.tasks.length), 0, removed);
     render();
-    toast("Löschen fehlgeschlagen: " + errText(err));
+    toast("Delete failed: " + errText(err));
   });
 }
 
@@ -607,7 +607,7 @@ function saveEdit(id, title, list, prio, due) {
     var cur = findTask(id);
     if (cur) { cur.title = prev.title; cur.list = prev.list; cur.priority = prev.priority; cur.due = prev.due; }
     render();
-    toast("Speichern fehlgeschlagen: " + errText(err));
+    toast("Save failed: " + errText(err));
   });
 }
 
@@ -659,7 +659,7 @@ function loadNotes() {
 
 function start() {
   buildShell();
-  views.tasks = { id: "tasks", label: "Aufgaben", mount: null, root: ui.view, inst: { update: renderTasks } };
+  views.tasks = { id: "tasks", label: "Tasks", mount: null, root: ui.view, inst: { update: renderTasks } };
   render();
   api("init").then(function (tasks) {
     var loaded = Array.isArray(tasks) ? tasks : [];

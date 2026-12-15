@@ -26,10 +26,10 @@ const MAX_NOTE_CHARS: usize = 20_000;
 fn validate_note(body: &str) -> Result<String, String> {
     let body = body.trim();
     if body.is_empty() {
-        return Err("Notiz darf nicht leer sein".to_string());
+        return Err("Note must not be empty".to_string());
     }
     if body.chars().count() > MAX_NOTE_CHARS {
-        return Err("Notiz ist zu lang".to_string());
+        return Err("Note is too long".to_string());
     }
     Ok(body.to_string())
 }
@@ -56,10 +56,10 @@ fn err(e: rusqlite::Error) -> String {
 fn validate(title: &str, list: &str, priority: u8) -> Result<(String, String), String> {
     let title = title.trim();
     if title.is_empty() {
-        return Err("Titel darf nicht leer sein".to_string());
+        return Err("Title must not be empty".to_string());
     }
     if priority > 3 {
-        return Err("Ung\u{fc}ltige Priorit\u{e4}t".to_string());
+        return Err("Invalid priority".to_string());
     }
     let list = list.trim();
     let list = if list.is_empty() { "Inbox" } else { list };
@@ -83,7 +83,7 @@ const COLS: &str = "id, title, list, priority, due, done, created_at";
 impl Store {
     /// Single place where the database is opened (encryption can be added here later).
     pub fn open(path: &Path) -> Result<Store, String> {
-        let corrupt = || format!("Datenbank ist besch\u{e4}digt: {}", path.display());
+        let corrupt = || format!("Database is corrupt: {}", path.display());
         let conn = Connection::open(path).map_err(|_| corrupt())?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
             .map_err(|_| corrupt())?;
@@ -153,7 +153,7 @@ impl Store {
             )
             .map_err(err)?;
         if n == 0 {
-            return Err("Aufgabe nicht gefunden".to_string());
+            return Err("Task not found".to_string());
         }
         self.get(id)
     }
@@ -208,7 +208,7 @@ impl Store {
             )
             .map_err(err)?;
         if n == 0 {
-            return Err("Notiz nicht gefunden".to_string());
+            return Err("Note not found".to_string());
         }
         self.get_note(id)
     }
@@ -286,7 +286,7 @@ mod tests {
         let junk = b"this is definitely not a sqlite database, just some text padding it out to be long enough to look like a header page".to_vec();
         std::fs::write(&t.0, &junk).unwrap();
         let err = Store::open(&t.0).err().unwrap();
-        assert!(err.starts_with("Datenbank ist besch\u{e4}digt: "), "{err}");
+        assert!(err.starts_with("Database is corrupt: "), "{err}");
         assert!(err.contains(&t.0.display().to_string()));
         assert_eq!(std::fs::read(&t.0).unwrap(), junk);
     }
@@ -329,8 +329,8 @@ mod tests {
     fn note_add_then_list_roundtrips() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let a = s.add_note("  erste Notiz ").unwrap();
-        assert_eq!(a.body, "erste Notiz");
+        let a = s.add_note("  first note ").unwrap();
+        assert_eq!(a.body, "first note");
         assert!(a.created_at > 0);
         assert_eq!(a.created_at, a.updated_at);
         let b = s.add_note("zweite").unwrap();
@@ -346,8 +346,8 @@ mod tests {
     fn note_empty_and_whitespace_rejected() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        assert_eq!(s.add_note("").unwrap_err(), "Notiz darf nicht leer sein");
-        assert_eq!(s.add_note(" \n\t ").unwrap_err(), "Notiz darf nicht leer sein");
+        assert_eq!(s.add_note("").unwrap_err(), "Note must not be empty");
+        assert_eq!(s.add_note(" \n\t ").unwrap_err(), "Note must not be empty");
         assert!(s.list_notes().unwrap().is_empty());
     }
 
@@ -358,9 +358,9 @@ mod tests {
         let ok = "\u{697d}".repeat(20000);
         assert_eq!(s.add_note(&ok).unwrap().body.chars().count(), 20000);
         let too_long = "\u{697d}".repeat(20001);
-        assert_eq!(s.add_note(&too_long).unwrap_err(), "Notiz ist zu lang");
+        assert_eq!(s.add_note(&too_long).unwrap_err(), "Note is too long");
         let n = s.add_note("x").unwrap();
-        assert_eq!(s.update_note(n.id, &too_long).unwrap_err(), "Notiz ist zu lang");
+        assert_eq!(s.update_note(n.id, &too_long).unwrap_err(), "Note is too long");
         assert_eq!(s.list_notes().unwrap().len(), 2);
     }
 
@@ -383,7 +383,7 @@ mod tests {
     fn note_update_missing_id_errors() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        assert_eq!(s.update_note(42, "x").unwrap_err(), "Notiz nicht gefunden");
+        assert_eq!(s.update_note(42, "x").unwrap_err(), "Note not found");
     }
 
     #[test]
@@ -401,8 +401,8 @@ mod tests {
     fn notes_do_not_touch_tasks() {
         let t = Tmp::new();
         let s = Store::open(&t.0).unwrap();
-        let task = s.add("Aufgabe", "Inbox", 0, None).unwrap();
-        let n = s.add_note("Notiz").unwrap();
+        let task = s.add("Task", "Inbox", 0, None).unwrap();
+        let n = s.add_note("Note").unwrap();
         s.delete_note(n.id).unwrap();
         assert_eq!(s.list_all().unwrap(), vec![task]);
     }

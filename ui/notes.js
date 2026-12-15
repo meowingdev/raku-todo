@@ -150,7 +150,7 @@ function extractLinks(body) {
 }
 
 // --- DOM: body rendering (createElement/textContent only) ---
-var LINK_LABEL = { task: "Aufgabe", list: "Liste", note: "Notiz" };
+var LINK_LABEL = { task: "Task", list: "List", note: "Note" };
 
 function appendInline(parent, text, onLink, idx) {
   parseInline(text).forEach(function (seg) {
@@ -216,7 +216,7 @@ function noteLen(s) { return Array.from(String(s)).length; }
 // Optimistic add. Resolves with the saved note, or null after reverting (toast already shown).
 function addNote(body) {
   var text = String(body).trim();
-  if (!text) { toast("Notiz darf nicht leer sein"); return Promise.resolve(null); }
+  if (!text) { toast("Note must not be empty"); return Promise.resolve(null); }
   var tmp = { id: --tempId, body: text, created_at: 0, updated_at: 0 };
   state.notes.push(tmp);
   render();
@@ -231,7 +231,7 @@ function addNote(body) {
     var i = state.notes.indexOf(tmp);
     if (i >= 0) state.notes.splice(i, 1);
     render();
-    toast("Notiz speichern fehlgeschlagen: " + errText(err));
+    toast("Saving note failed: " + errText(err));
     return null;
   });
 }
@@ -297,9 +297,9 @@ if (typeof registerView === "function") (function () {
     var foot = el("div", "note-foot");
     foot.appendChild(el("span", "note-time", fmtTime(n.created_at)));
     var acts = el("div", "row-acts");
-    acts.appendChild(btn("Bearbeiten", "act", function () { startEdit(n.id); }, pending));
-    acts.appendChild(btn("In Aufgabe", "act", function () { toTask(n.id); }, pending));
-    acts.appendChild(btn("Löschen", "act act-del", function () { deleteNote(n.id); }, pending));
+    acts.appendChild(btn("Edit", "act", function () { startEdit(n.id); }, pending));
+    acts.appendChild(btn("To task", "act", function () { toTask(n.id); }, pending));
+    acts.appendChild(btn("Delete", "act act-del", function () { deleteNote(n.id); }, pending));
     foot.appendChild(acts);
     card.appendChild(foot);
     return card;
@@ -311,12 +311,12 @@ if (typeof registerView === "function") (function () {
     card.setAttribute("data-note-id", String(n.id));
     var ta = el("textarea", "inp note-ta");
     ta.value = n.body;
-    ta.setAttribute("aria-label", "Notiz");
+    ta.setAttribute("aria-label", "Note");
     ta.rows = 5;
     var err = el("div", "form-err"); err.setAttribute("role", "alert");
-    var save = el("button", "btn-primary btn-sm", "Speichern"); save.type = "submit";
-    var cancel = el("button", "act", "Abbrechen"); cancel.type = "button";
-    var hint = el("span", "note-hint", "Strg+Enter speichert, Esc bricht ab");
+    var save = el("button", "btn-primary btn-sm", "Save"); save.type = "submit";
+    var cancel = el("button", "act", "Cancel"); cancel.type = "button";
+    var hint = el("span", "note-hint", "Ctrl+Enter saves, Esc cancels");
     var btns = el("div", "edit-btns");
     btns.appendChild(save); btns.appendChild(cancel); btns.appendChild(hint);
     card.appendChild(ta); card.appendChild(err); card.appendChild(btns);
@@ -328,8 +328,8 @@ if (typeof registerView === "function") (function () {
     });
     function submit() {
       var text = ta.value.trim();
-      if (!text) { err.textContent = "Notiz darf nicht leer sein"; ta.focus(); return; }
-      if (noteLen(text) > NOTE_MAX_CHARS) { err.textContent = "Notiz ist zu lang"; ta.focus(); return; }
+      if (!text) { err.textContent = "Note must not be empty"; ta.focus(); return; }
+      if (noteLen(text) > NOTE_MAX_CHARS) { err.textContent = "Note is too long"; ta.focus(); return; }
       saveNote(n.id, text);
     }
     card.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
@@ -369,7 +369,7 @@ if (typeof registerView === "function") (function () {
       var cur = findNote(id);
       if (cur) { cur.body = prev.body; cur.updated_at = prev.updated_at; }
       render();
-      toast("Speichern fehlgeschlagen: " + errText(err));
+      toast("Save failed: " + errText(err));
     });
   }
 
@@ -386,7 +386,7 @@ if (typeof registerView === "function") (function () {
       delete notesGone[id];
       if (!findNote(id)) state.notes.splice(Math.min(i, state.notes.length), 0, removed);
       render();
-      toast("Löschen fehlgeschlagen: " + errText(err));
+      toast("Delete failed: " + errText(err));
       return false;
     });
   }
@@ -400,28 +400,28 @@ if (typeof registerView === "function") (function () {
     converting[id] = 1;
     addTask(title, DEFAULT_LIST, 0, null).then(function (task) {
       if (!task) { delete converting[id]; return; }
-      toast("Aufgabe erstellt");
+      toast("Task created");
       return deleteNote(id).then(function () { delete converting[id]; });
     });
   }
 
   function mount(root) {
     root.appendChild(el("div", "head"));
-    v.title = el("h1", "title", "Notizen");
+    v.title = el("h1", "title", "Notes");
     v.sub = el("p", "sub");
     root.appendChild(v.title);
     root.appendChild(v.sub);
     var body = el("div", "body");
     v.error = el("div", "error");
     v.error.hidden = true;
-    v.error.appendChild(el("div", "error-t", "Fehler beim Laden der Notizen"));
+    v.error.appendChild(el("div", "error-t", "Error loading notes"));
     v.errorMsg = el("p", "error-m");
     v.error.appendChild(v.errorMsg);
     body.appendChild(v.error);
     v.list = el("div", "notes");
     body.appendChild(v.list);
     v.empty = el("div", "empty");
-    v.empty.appendChild(el("div", "empty-t", "Keine Notizen"));
+    v.empty.appendChild(el("div", "empty-t", "No notes"));
     body.appendChild(v.empty);
     root.appendChild(body);
     return { update: update };
@@ -432,7 +432,7 @@ if (typeof registerView === "function") (function () {
     if (notesError) v.errorMsg.textContent = notesError;
     if (editId !== null && !findNote(editId)) { editId = null; editCard = null; }
     var list = sortedNotes();
-    v.sub.textContent = notesReady ? list.length + (list.length === 1 ? " Notiz" : " Notizen") : "";
+    v.sub.textContent = notesReady ? list.length + (list.length === 1 ? " note" : " notes") : "";
 
     var ae = document.activeElement, keep = null;
     if (editCard && ae && editCard.contains(ae)) {
@@ -453,7 +453,7 @@ if (typeof registerView === "function") (function () {
     v.empty.hidden = !notesReady || list.length > 0 || !!notesError;
   }
 
-  registerView("notes", "Notizen", mount);
+  registerView("notes", "Notes", mount);
 })();
 
 if (typeof module !== "undefined") {

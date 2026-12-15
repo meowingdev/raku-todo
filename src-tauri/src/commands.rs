@@ -5,10 +5,10 @@ use tauri::State;
 
 pub type Db = Mutex<Option<Store>>;
 
-const NOT_INIT: &str = "Nicht initialisiert";
+const NOT_INIT: &str = "Not initialized";
 
 fn data_dir() -> Result<PathBuf, String> {
-    let appdata = std::env::var("APPDATA").map_err(|_| "APPDATA nicht gesetzt".to_string())?;
+    let appdata = std::env::var("APPDATA").map_err(|_| "APPDATA not set".to_string())?;
     Ok(PathBuf::from(appdata).join("raku-todo"))
 }
 
@@ -24,13 +24,13 @@ fn init_in(dir: &Path) -> Result<(Store, Vec<Task>), String> {
 }
 
 fn with_store<T>(db: &Db, f: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
-    let guard = db.lock().map_err(|_| "Interner Fehler".to_string())?;
+    let guard = db.lock().map_err(|_| "Internal error".to_string())?;
     f(guard.as_ref().ok_or_else(|| NOT_INIT.to_string())?)
 }
 
 #[tauri::command]
 pub fn init(db: State<Db>) -> Result<Vec<Task>, String> {
-    let mut guard = db.lock().map_err(|_| "Interner Fehler".to_string())?;
+    let mut guard = db.lock().map_err(|_| "Internal error".to_string())?;
     if let Some(store) = guard.as_ref() {
         return store.list_all();
     }

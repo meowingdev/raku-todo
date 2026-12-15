@@ -1,46 +1,46 @@
-<p align="center"><img src="src-tauri/icons/icon.png" width="96" alt="Raku Todo Icon"></p>
+<p align="center"><img src="src-tauri/icons/icon.png" width="96" alt="Raku Todo icon"></p>
 
 # Raku Todo
 
-Ein kleines, schnelles To-do-Programm für Windows, geschrieben in Rust (Tauri 2) mit einer schlanken HTML/CSS/JS-Oberfläche im Raku-Look: schwarz, Zinnoberrot als Akzent, Seitenleiste links.
+A small, fast to-do app for Windows, written in Rust (Tauri 2) with a lean HTML/CSS/JS interface in the Raku look: black, vermilion as the accent, sidebar on the left.
 
-> **Hinweis: Dieses Tool wurde mit KI gebaut.** Der Code, das Design und die Dokumentation in diesem Repository wurden von Claude (Anthropic) geschrieben und von einem Menschen angestoßen und abgenommen. Es wurde nur im Rahmen dieses Projekts getestet. Nutze es auf eigene Verantwortung und prüfe den Code, bevor du ihm wichtige Daten anvertraust.
+> **Note: This tool was built with AI.** The code, the design and the documentation in this repository were written by Claude (Anthropic) and prompted and approved by a human. It has only been tested within the scope of this project. Use it at your own risk and review the code before you trust it with important data.
 
-## Funktionen
+## Features
 
-- Aufgaben anlegen, abhaken, bearbeiten und löschen
-- Listen, Priorität (keine, niedrig, mittel, hoch) und Fälligkeitsdatum
-- Filter: Alle, Offen, Erledigt
-- **Quicknotes:** Schnellnotiz-Feld immer sichtbar in der Seitenleiste (Enter speichert, `Strg+Umschalt+N` fokussiert es). Notizen lassen sich bearbeiten, löschen und in eine Aufgabe umwandeln. Einfache Markdown-Tabellen (`| a | b |`) werden als Tabelle angezeigt, `[[Aufgabentitel]]` verlinkt auf Aufgaben, Listen und andere Notizen
-- **Tabelle:** alle Aufgaben in einer sortierbaren und filterbaren Tabelle
-- **Map:** Graph wie in Obsidian. Listen sind Knoten mit ihren Aufgaben, Größe und Farbe zeigen die Wichtigkeit, der Abstand die Dringlichkeit (überfällig innen, ohne Datum außen). Notizen hängen über `[[Links]]` an ihren Aufgaben. Zoomen mit dem Mausrad, Verschieben per Ziehen, Doppelklick setzt die Ansicht zurück
-- Ansichten laden nie: Beim Start werden alle Aufgaben einmal gelesen, danach wechseln Listen und Filter sofort, ohne Spinner
-- Lokale Speicherung in SQLite unter `%APPDATA%\raku-todo\todo.db`
+- Create, check off, edit and delete tasks
+- Lists, priority (none, low, medium, high) and due date
+- Filters: All, Open, Done
+- **Quicknotes:** quick note field always visible in the sidebar (Enter saves, `Ctrl+Shift+N` focuses it). Notes can be edited, deleted and converted into a task. Simple Markdown tables (`| a | b |`) are shown as a table, `[[Task title]]` links to tasks, lists and other notes
+- **Table:** all tasks in a sortable and filterable table
+- **Map:** graph like in Obsidian. Lists are nodes with their tasks, size and color show importance, distance shows urgency (overdue inside, no date outside). Notes attach to their tasks via `[[links]]`. Zoom with the mouse wheel, pan by dragging, double-click resets the view
+- Views never load: at startup all tasks are read once, after that lists and filters switch instantly, without a spinner
+- Local storage in SQLite at `%APPDATA%\raku-todo\todo.db`
 
-**Noch nicht enthalten:** Verschlüsselung. Die Datenbank ist vorerst reines, unverschlüsseltes SQLite. Eine Verschlüsselung (SQLCipher mit Master-Passwort) ist geplant.
+**Not included yet:** Encryption. For now the database is plain, unencrypted SQLite. Encryption (SQLCipher with a master password) is planned.
 
-## Bauen
+## Building
 
-Voraussetzungen: Windows 11, [Rust](https://rustup.rs) und die Visual Studio 2022 C++ Build Tools (das Projekt nutzt die MSVC-Toolchain, siehe `rust-toolchain.toml`).
+Requirements: Windows 11, [Rust](https://rustup.rs) and the Visual Studio 2022 C++ Build Tools (the project uses the MSVC toolchain, see `rust-toolchain.toml`).
 
 ```powershell
 .\cargo-vs.cmd build --release --manifest-path src-tauri/Cargo.toml
 ```
 
-Das Programm liegt danach unter `src-tauri\target\release\raku-todo.exe`. Tests:
+The program is then located at `src-tauri\target\release\raku-todo.exe`. Tests:
 
 ```powershell
 .\cargo-vs.cmd test --manifest-path src-tauri/Cargo.toml
 ```
 
-`cargo-vs.cmd` startet Cargo in der Visual-Studio-Umgebung. Der Pfad zu `vcvars64.bat` ist darin auf die Build Tools 2022 festgelegt, passe ihn an, falls du eine andere Edition nutzt. Bei Installationen, bei denen `link.exe` von MSVC im PATH steht, geht auch ein normales `cargo build`.
+`cargo-vs.cmd` starts Cargo inside the Visual Studio environment. The path to `vcvars64.bat` is fixed to the Build Tools 2022 in it; adjust it if you use a different edition. On installations where MSVC's `link.exe` is on the PATH, a plain `cargo build` also works.
 
-## Aufbau
+## Structure
 
-- `src-tauri/` – Rust-Backend: `store.rs` (SQLite), `commands.rs` (Tauri-Befehle `init`, `add_task`, `update_task`, `set_done`, `delete_task`, `list_notes`, `add_note`, `update_note`, `delete_note`)
-- `ui/` – Oberfläche ohne Framework und ohne Build-Schritt (`app.js` Grundgerüst und Aufgaben, `notes.js`, `table.js`, `map.js` als Ansichten)
-- `docs/superpowers/` – Entwurf und Umsetzungsplan
+- `src-tauri/` – Rust backend: `store.rs` (SQLite), `commands.rs` (Tauri commands `init`, `add_task`, `update_task`, `set_done`, `delete_task`, `list_notes`, `add_note`, `update_note`, `delete_note`)
+- `ui/` – interface without a framework and without a build step (`app.js` skeleton and tasks, `notes.js`, `table.js`, `map.js` as views)
+- `docs/superpowers/` – design and implementation plan
 
-## Schriften
+## Fonts
 
-Die Oberfläche bündelt Turret Road, Inter und JetBrains Mono (`ui/fonts/`). Diese Schriften stehen unter der SIL Open Font License; die jeweiligen Lizenzen findest du bei den Schriftautoren.
+The interface bundles Turret Road, Inter and JetBrains Mono (`ui/fonts/`). These fonts are under the SIL Open Font License; you can find the respective licenses with the font authors.

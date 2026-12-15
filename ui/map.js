@@ -77,7 +77,7 @@ function layoutMap(tasks, notes, today, width, height) {
     var ln = String(tasks[i] && tasks[i].list != null ? tasks[i].list : "");
     if (!hubOf["k" + ln]) { hubOf["k" + ln] = 1; names.push(ln); }
   }
-  names.sort(function (a, b) { return a.localeCompare(b, "de") || (a < b ? -1 : a > b ? 1 : 0); });
+  names.sort(function (a, b) { return a.localeCompare(b, "en") || (a < b ? -1 : a > b ? 1 : 0); });
   var n = names.length, ringR = 0.28 * S;
   // one list: the hub sits in the middle and its tasks use (almost) the full circle
   var sector = n === 1 ? Math.PI * 2 * 0.94 : (Math.PI * 2 / Math.max(n, 1)) * 0.86;
@@ -200,7 +200,7 @@ function layoutMap(tasks, notes, today, width, height) {
 
 // --- view ---
 if (typeof registerView === "function") (function () {
-  var PRIO_TEXT = ["Keine Priorität", "Niedrige Priorität", "Mittlere Priorität", "Hohe Priorität"];
+  var PRIO_TEXT = ["No priority", "Low priority", "Medium priority", "High priority"];
   var ZMIN = 0.4, ZMAX = 3;
   var v = {};
   var cam = { k: 1, tx: 0, ty: 0, user: false }; // user: zoomed/panned by hand, no auto-fit
@@ -216,11 +216,11 @@ if (typeof registerView === "function") (function () {
     v.sub = el("p", "sub");
     head.appendChild(v.sub);
     v.canvas = el("canvas", "map-canvas");
-    v.canvas.setAttribute("aria-label", "Map der Aufgaben");
+    v.canvas.setAttribute("aria-label", "Map of tasks");
     v.ctx = v.canvas.getContext("2d");
     v.tip = el("div", "map-tip");
     v.tip.hidden = true;
-    v.empty = el("div", "map-empty", "Noch keine Aufgaben für die Map");
+    v.empty = el("div", "map-empty", "No tasks for the map yet");
     v.empty.hidden = true;
     v.legend = buildLegend();
     root.appendChild(v.canvas);
@@ -260,10 +260,10 @@ if (typeof registerView === "function") (function () {
       lg.appendChild(r);
     }
     line([{ d: 6, c: MAP_COLORS[0] }, { d: 8, c: MAP_COLORS[1] }, { d: 11, c: MAP_COLORS[2] }, { d: 14, c: MAP_COLORS[3] }],
-      "Größe / Farbe = Wichtigkeit");
-    line([{ d: 8, cls: "hub" }], "Abstand zur Liste = Dringlichkeit");
-    line([{ d: 10, cls: "ring" }], "Ring = überfällig");
-    line([{ d: 7, c: MAP_NOTE_COLOR }], "Notiz");
+      "Size / color = importance");
+    line([{ d: 8, cls: "hub" }], "Distance from list = urgency");
+    line([{ d: 10, cls: "ring" }], "Ring = overdue");
+    line([{ d: 7, c: MAP_NOTE_COLOR }], "Note");
     return lg;
   }
 
@@ -272,7 +272,7 @@ if (typeof registerView === "function") (function () {
     var showEmpty = ready && !initError && state.tasks.length === 0;
     v.empty.hidden = !showEmpty;
     var nt = state.tasks.length, nl = listNames().length;
-    v.sub.textContent = ready ? nt + (nt === 1 ? " Aufgabe · " : " Aufgaben · ") + nl + (nl === 1 ? " Liste" : " Listen") : "";
+    v.sub.textContent = ready ? nt + (nt === 1 ? " task · " : " tasks · ") + nl + (nl === 1 ? " list" : " lists") : "";
     dirty = true;
     schedule();
   }
@@ -461,18 +461,18 @@ if (typeof registerView === "function") (function () {
     v.tip.textContent = "";
     if (nd.kind === "hub") {
       v.tip.appendChild(el("div", "map-tip-t", nd.name));
-      v.tip.appendChild(el("div", "map-tip-m", "Liste · " + nd.open + " offen · " + nd.total + " gesamt"));
+      v.tip.appendChild(el("div", "map-tip-m", "List · " + nd.open + " open · " + nd.total + " total"));
     } else if (nd.kind === "note") {
       v.tip.appendChild(el("div", "map-tip-t", nd.title));
-      v.tip.appendChild(el("div", "map-tip-m", "Notiz · " + nd.links + (nd.links === 1 ? " Verknüpfung" : " Verknüpfungen")));
+      v.tip.appendChild(el("div", "map-tip-m", "Note · " + nd.links + (nd.links === 1 ? " link" : " links")));
     } else {
       v.tip.appendChild(el("div", "map-tip-t", nd.title));
       v.tip.appendChild(el("div", "map-tip-m", nd.list));
       v.tip.appendChild(el("div", "map-tip-m", PRIO_TEXT[nd.priority]));
-      var dueText = nd.due ? "Fällig " + nd.due + (nd.overdue ? " · überfällig" : "") : "Kein Fälligkeitsdatum";
+      var dueText = nd.due ? "Due " + nd.due + (nd.overdue ? " · overdue" : "") : "No due date";
       v.tip.appendChild(el("div", "map-tip-m" + (nd.overdue ? " overdue" : ""), dueText));
-      if (nd.done) v.tip.appendChild(el("div", "map-tip-m", "Erledigt"));
-      if (nd.pending) v.tip.appendChild(el("div", "map-tip-m", "Wird gespeichert…"));
+      if (nd.done) v.tip.appendChild(el("div", "map-tip-m", "Done"));
+      if (nd.pending) v.tip.appendChild(el("div", "map-tip-m", "Saving…"));
     }
     v.tip.hidden = false;
     var tw = v.tip.offsetWidth, th = v.tip.offsetHeight;
