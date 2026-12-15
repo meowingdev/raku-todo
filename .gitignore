@@ -2,3 +2,6 @@ target/
 *.db
 salt.bin
 .superpowers/
+.claude/
+CLAUDE.md
+src-tauri/target/
