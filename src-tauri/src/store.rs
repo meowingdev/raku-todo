@@ -242,21 +242,18 @@ impl Store {
         self.get(id)
     }
 
-    // Used by the reminder thread added in a later task.
-    #[allow(dead_code)]
-    /// Tasks whose reminder is due (`remind_at <= now`, both "YYYY-MM-DD HH:MM") and not yet fired.
+    /// Open tasks whose reminder is due (`remind_at <= now`, both "YYYY-MM-DD HH:MM") and not yet fired.
     pub fn list_due_reminders(&self, now: &str) -> Result<Vec<Task>, String> {
         let mut st = self
             .conn
             .prepare(&format!(
-                "SELECT {COLS} FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?1 AND reminded = 0 ORDER BY remind_at, id"
+                "SELECT {COLS} FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?1 AND reminded = 0 AND done = 0 ORDER BY remind_at, id"
             ))
             .map_err(err)?;
         let rows = st.query_map([now], row_to_task).map_err(err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
-    #[allow(dead_code)]
     pub fn mark_reminded(&self, id: i64) -> Result<(), String> {
         self.conn.execute("UPDATE tasks SET reminded = 1 WHERE id = ?1", [id]).map_err(err)?;
         Ok(())
@@ -615,6 +612,8 @@ mod tests {
         let exact = s.add("exact", "Inbox", 0, None, None, Some("2026-12-20 09:00")).unwrap();
         let _future = s.add("future", "Inbox", 0, None, None, Some("2026-12-20 09:01")).unwrap();
         let _none = s.add("none", "Inbox", 0, None, None, None).unwrap();
+        let finished = s.add("finished", "Inbox", 0, None, None, Some("2026-12-20 08:00")).unwrap();
+        s.set_done(finished.id, true).unwrap();
         let due = s.list_due_reminders("2026-12-20 09:00").unwrap();
         let ids: Vec<i64> = due.iter().map(|x| x.id).collect();
         assert_eq!(ids, vec![past.id, same.id, exact.id]);
