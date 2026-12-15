@@ -51,3 +51,13 @@ Ein persönliches To-do-Tool für Windows, in Rust. Es soll sich wie ein Teil de
 ## Dem Umsetzenden überlassen
 
 Genaue Icons, Animationsdauern im Rahmen der rakuac-web-Tokens, Texte, Tastenkürzel.
+
+## Erweiterung 2026-12-15: Quicknotes, Tabellen, Map
+
+Vom Nutzer gewünscht ("mach das alles"): drei neue Ansichten neben der Aufgabenliste. Plan: `docs/superpowers/plans/2026-12-15-notes-table-map.md`.
+
+- **Quicknotes:** Schnellfeld immer sichtbar (Seitenleiste), Enter speichert eine Notiz ohne Liste/Datum/Priorität. Notizenansicht zum Lesen/Bearbeiten/Löschen; "In Aufgabe umwandeln".
+- **Tabellen:** (1) Tabellenansicht aller Aufgaben mit sortierbaren Spalten und Filter; (2) einfache Markdown-Tabellen (`| a | b |`) in Notizen werden als Tabelle dargestellt. *(Claudes Entscheidung: beide Lesarten, weil die Rückfrage offen blieb.)*
+- **Map (wie Obsidian):** Graph auf einer Zeichenfläche (Canvas, ohne Bibliothek). Listen sind Knoten, Aufgaben hängen daran. Größe/Farbe = Wichtigkeit, Abstand zur Mitte = Dringlichkeit (überfällig/heute innen, ohne Datum außen). Notizen werden über `[[Aufgabentitel]]` mit Aufgaben verknüpft.
+- **Daten:** neue Tabelle `notes` in derselben SQLite-Datei; bestehende Aufgaben bleiben unverändert.
+- **Weiterhin:** kein Framework, nichts lädt sichtbar, Ansichtswechsel laufen lokal.
