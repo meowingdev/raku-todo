@@ -213,3 +213,35 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .chip-task::before { background: var(--accent); }
 .chip-list::before { background: var(--warn); }
 .chip-note::before { background: var(--ok); }
+
+/* table view */
+.view-table { max-width: 1100px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tbl-bar { display: flex; gap: 8px; margin-bottom: 16px; }
+.tbl-q { flex: 1; max-width: 360px; }
+.tbl-wrap { position: relative; max-width: 100%; overflow-x: auto; }
+.tbl { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.tbl th { padding-top: 4px; padding-bottom: 8px; font: 600 11px/1.4 var(--f-text); letter-spacing: 0.2em; text-transform: uppercase; color: var(--fg-3); white-space: nowrap; }
+.tbl th.sorted { color: var(--fg-2); }
+.tbl-sort { display: inline-flex; align-items: center; gap: 6px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; border-radius: var(--r-sm); }
+.tbl-sort:hover { color: var(--fg); }
+.tbl-sort:focus-visible, .tbl-title:focus-visible, .check:focus-visible, .act:focus-visible { outline: 1px solid var(--fg-3); outline-offset: 2px; }
+.tbl-arrow { display: inline-block; min-width: 1em; font-family: var(--f-mono); letter-spacing: 0; }
+.tbl .c-status { width: 64px; }
+.tbl .c-title { width: 40%; }
+.tbl .c-prio { white-space: nowrap; }
+.tbl .c-prio .prio { display: inline-block; margin: 0 8px 1px 0; vertical-align: middle; }
+.tbl .c-list { overflow-wrap: anywhere; color: var(--fg-2); }
+.tbl .num { font: 500 12.5px/1.7 var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg-2); }
+.tbl .num.overdue { color: var(--warn); }
+.tbl-title { display: block; text-align: left; font-weight: 500; overflow-wrap: anywhere; word-break: break-word; }
+.tbl-title:hover:not(:disabled) { color: var(--accent); }
+.tbl-title:disabled { cursor: default; }
+.tbl tr.done .tbl-title { color: var(--fg-3); text-decoration: line-through; }
+.tbl tr.done td:not(.c-title):not(.c-status):not(.c-acts) { opacity: 0.55; }
+.tbl tr.pending { opacity: 0.6; }
+.tbl .c-acts { width: 1%; white-space: nowrap; }
+.tbl td.c-acts .act { opacity: 0; transition: opacity 0.15s ease; }
+.tbl tr:hover .act, .tbl tr:focus-within .act { opacity: 1; }
+.tbl-empty td { padding: 40px 12px; text-align: center; color: var(--fg-3); border-bottom: 0; }
