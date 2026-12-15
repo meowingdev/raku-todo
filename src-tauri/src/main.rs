@@ -27,6 +27,10 @@ fn spawn_reminder_thread(app: tauri::AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        // must be first: a second launch hands over to the running instance and exits
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            tray::show_main(app);
+        }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(Mutex::new(None::<store::Store>))
@@ -37,7 +41,7 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if !tray::QUITTING.load(Ordering::SeqCst) {
+                if window.label() == "main" && !tray::QUITTING.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
                 }

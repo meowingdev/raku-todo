@@ -46,10 +46,15 @@ pub fn build(app: &App) -> tauri::Result<()> {
             "show" => show_main(app),
             "autostart" => {
                 let mgr = app.autolaunch();
-                let was = mgr.is_enabled().unwrap_or(false);
-                let res = if was { mgr.disable() } else { mgr.enable() };
-                if let Err(e) = res {
-                    eprintln!("autostart: toggle failed: {e}");
+                match mgr.is_enabled() {
+                    Ok(was) => {
+                        let res = if was { mgr.disable() } else { mgr.enable() };
+                        if let Err(e) = res {
+                            eprintln!("autostart: toggle failed: {e}");
+                        }
+                    }
+                    // state unknown: do not toggle on a guess
+                    Err(e) => eprintln!("autostart: is_enabled failed, not toggling: {e}"),
                 }
                 // reflect the real state, not the click
                 let _ = check.set_checked(autostart_enabled(app));

@@ -1,8 +1,18 @@
 use crate::commands::Db;
 use crate::store::Task;
 use chrono::{Datelike, NaiveDateTime, Timelike};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Set once the poisoned-lock message has been printed, so it is not repeated every check.
+static POISON_LOGGED: AtomicBool = AtomicBool::new(false);
+
+fn log_poisoned() {
+    if !POISON_LOGGED.swap(true, Ordering::Relaxed) {
+        eprintln!("reminders: store lock is poisoned, reminders are disabled");
+    }
+}
 
 /// Formats a local time as "YYYY-MM-DD HH:MM", the format `remind_at` is stored in.
 pub fn format_now(t: &NaiveDateTime) -> String {
@@ -33,7 +43,10 @@ pub fn reminder_body(task: &Task) -> String {
 /// Returns the number of reminders sent.
 pub fn check_once(db: &Db, now: &str, mut send: impl FnMut(&Task) -> Result<(), String>) -> usize {
     let due = {
-        let Ok(guard) = db.lock() else { return 0 };
+        let Ok(guard) = db.lock() else {
+            log_poisoned();
+            return 0;
+        };
         let Some(store) = guard.as_ref() else { return 0 };
         match store.list_due_reminders(now) {
             Ok(v) => v,
@@ -50,7 +63,10 @@ pub fn check_once(db: &Db, now: &str, mut send: impl FnMut(&Task) -> Result<(), 
             continue;
         }
         sent += 1;
-        let Ok(guard) = db.lock() else { continue };
+        let Ok(guard) = db.lock() else {
+            log_poisoned();
+            continue;
+        };
         if let Some(store) = guard.as_ref() {
             if let Err(e) = store.mark_reminded(task.id) {
                 eprintln!("reminders: mark_reminded({}) failed: {e}", task.id);
