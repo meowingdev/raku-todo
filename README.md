@@ -11,6 +11,9 @@ Ein kleines, schnelles To-do-Programm für Windows, geschrieben in Rust (Tauri 2
 - Aufgaben anlegen, abhaken, bearbeiten und löschen
 - Listen, Priorität (keine, niedrig, mittel, hoch) und Fälligkeitsdatum
 - Filter: Alle, Offen, Erledigt
+- **Quicknotes:** Schnellnotiz-Feld immer sichtbar in der Seitenleiste (Enter speichert, `Strg+Umschalt+N` fokussiert es). Notizen lassen sich bearbeiten, löschen und in eine Aufgabe umwandeln. Einfache Markdown-Tabellen (`| a | b |`) werden als Tabelle angezeigt, `[[Aufgabentitel]]` verlinkt auf Aufgaben, Listen und andere Notizen
+- **Tabelle:** alle Aufgaben in einer sortierbaren und filterbaren Tabelle
+- **Map:** Graph wie in Obsidian. Listen sind Knoten mit ihren Aufgaben, Größe und Farbe zeigen die Wichtigkeit, der Abstand die Dringlichkeit (überfällig innen, ohne Datum außen). Notizen hängen über `[[Links]]` an ihren Aufgaben. Zoomen mit dem Mausrad, Verschieben per Ziehen, Doppelklick setzt die Ansicht zurück
 - Ansichten laden nie: Beim Start werden alle Aufgaben einmal gelesen, danach wechseln Listen und Filter sofort, ohne Spinner
 - Lokale Speicherung in SQLite unter `%APPDATA%\raku-todo\todo.db`
 
@@ -34,8 +37,8 @@ Das Programm liegt danach unter `src-tauri\target\release\raku-todo.exe`. Tests:
 
 ## Aufbau
 
-- `src-tauri/` – Rust-Backend: `store.rs` (SQLite), `commands.rs` (Tauri-Befehle `init`, `add_task`, `update_task`, `set_done`, `delete_task`)
-- `ui/` – Oberfläche ohne Framework und ohne Build-Schritt
+- `src-tauri/` – Rust-Backend: `store.rs` (SQLite), `commands.rs` (Tauri-Befehle `init`, `add_task`, `update_task`, `set_done`, `delete_task`, `list_notes`, `add_note`, `update_note`, `delete_note`)
+- `ui/` – Oberfläche ohne Framework und ohne Build-Schritt (`app.js` Grundgerüst und Aufgaben, `notes.js`, `table.js`, `map.js` als Ansichten)
 - `docs/superpowers/` – Entwurf und Umsetzungsplan
 
 ## Schriften
