@@ -8,29 +8,51 @@ var NOTE_MAX_CHARS = 20000;
 // --- pure: text helpers ---
 function noteNorm(s) { return String(s).trim().toLowerCase(); }
 
+// First line of the trimmed-start body; scans only up to the first line break.
 function noteFirstLine(body) {
-  return String(body).replace(/^\s+/, "").split(/\r\n|\r|\n/)[0].trim();
+  var s = String(body).replace(/^\s+/, ""), a = s.indexOf("\n"), b = s.indexOf("\r");
+  var e = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+  return (e < 0 ? s : s.slice(0, e)).trim();
 }
 
 // --- pure: link resolution ---
 // Case-insensitive, trimmed. Order: task title, list name, note first line; first match wins.
 // Entries that are still pending (negative id) are not linkable yet.
-function resolveLinkIn(name, tasks, notes) {
-  var k = noteNorm(name), i;
-  if (!k) return null;
+// Build the index once per render/layout, then look up every link in it.
+function buildLinkIndex(tasks, notes) {
+  var idx = new Map(), i, k;
   tasks = tasks || []; notes = notes || [];
   for (i = 0; i < tasks.length; i++) {
-    if (!(tasks[i].id < 0) && noteNorm(tasks[i].title) === k) return { type: "task", id: tasks[i].id };
+    k = noteNorm(tasks[i].title);
+    if (!(tasks[i].id < 0) && k && !idx.has(k)) idx.set(k, { type: "task", id: tasks[i].id });
   }
   for (i = 0; i < tasks.length; i++) {
-    if (!(tasks[i].id < 0) && noteNorm(tasks[i].list) === k) return { type: "list", name: tasks[i].list };
+    k = noteNorm(tasks[i].list);
+    if (!(tasks[i].id < 0) && k && !idx.has(k)) idx.set(k, { type: "list", name: tasks[i].list });
   }
   for (i = 0; i < notes.length; i++) {
-    if (!(notes[i].id < 0) && noteNorm(noteFirstLine(notes[i].body)) === k) return { type: "note", id: notes[i].id };
+    if (notes[i].id < 0) continue;
+    k = noteNorm(noteFirstLine(notes[i].body));
+    if (k && !idx.has(k)) idx.set(k, { type: "note", id: notes[i].id });
   }
-  return null;
+  return idx;
 }
 
+// -> a fresh target object, or null
+function lookupLink(idx, name) {
+  var k = noteNorm(name);
+  if (!k) return null;
+  var t = idx.get(k);
+  if (!t) return null;
+  return t.type === "list" ? { type: "list", name: t.name } : { type: t.type, id: t.id };
+}
+
+function resolveLinkIn(name, tasks, notes) {
+  if (!noteNorm(name)) return null;
+  return lookupLink(buildLinkIndex(tasks, notes), name);
+}
+
+// Single lookup against the current state (built per call, so never stale).
 function resolveNoteLink(name) {
   return resolveLinkIn(name, state.tasks, state.notes);
 }
@@ -130,10 +152,10 @@ function extractLinks(body) {
 // --- DOM: body rendering (createElement/textContent only) ---
 var LINK_LABEL = { task: "Aufgabe", list: "Liste", note: "Notiz" };
 
-function appendInline(parent, text, onLink) {
+function appendInline(parent, text, onLink, idx) {
   parseInline(text).forEach(function (seg) {
     if (!seg.link) { parent.appendChild(document.createTextNode(seg.text)); return; }
-    var target = resolveNoteLink(seg.name);
+    var target = idx ? lookupLink(idx, seg.name) : resolveNoteLink(seg.name);
     if (!target) { parent.appendChild(document.createTextNode(seg.raw)); return; }
     var chip = el("button", "chip chip-" + target.type, seg.name);
     chip.type = "button";
@@ -146,12 +168,12 @@ function appendInline(parent, text, onLink) {
   });
 }
 
-function renderNoteBody(container, body, onLink) {
+function renderNoteBody(container, body, onLink, idx) {
   container.textContent = "";
   parseNoteBlocks(body).forEach(function (b) {
     if (b.type === "text") {
       var p = el("div", "nb-text");
-      appendInline(p, b.text, onLink);
+      appendInline(p, b.text, onLink, idx);
       container.appendChild(p);
       return;
     }
@@ -161,7 +183,7 @@ function renderNoteBody(container, body, onLink) {
     b.head.forEach(function (h, k) {
       var th = el("th");
       if (b.align[k]) th.style.textAlign = b.align[k];
-      appendInline(th, h, onLink);
+      appendInline(th, h, onLink, idx);
       htr.appendChild(th);
     });
     thead.appendChild(htr);
@@ -172,7 +194,7 @@ function renderNoteBody(container, body, onLink) {
       row.forEach(function (c, k) {
         var td = el("td");
         if (b.align[k]) td.style.textAlign = b.align[k];
-        appendInline(td, c, onLink);
+        appendInline(td, c, onLink, idx);
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
@@ -265,12 +287,12 @@ if (typeof registerView === "function") (function () {
     return b;
   }
 
-  function buildCard(n) {
+  function buildCard(n, idx) {
     var pending = n.id < 0;
     var card = el("div", "note" + (pending ? " pending" : "") + (n.id === hlId ? " hl" : ""));
     card.setAttribute("data-note-id", String(n.id));
     var body = el("div", "note-body");
-    renderNoteBody(body, n.body, onLink);
+    renderNoteBody(body, n.body, onLink, idx);
     card.appendChild(body);
     var foot = el("div", "note-foot");
     foot.appendChild(el("span", "note-time", fmtTime(n.created_at)));
@@ -418,8 +440,9 @@ if (typeof registerView === "function") (function () {
       try { keep.s = ae.selectionStart; keep.e = ae.selectionEnd; keep.d = ae.selectionDirection; } catch (x) {}
     }
     var frag = document.createDocumentFragment();
+    var idx = buildLinkIndex(state.tasks, state.notes); // once per render, shared by all cards
     list.forEach(function (n) {
-      frag.appendChild(n.id === editId && editCard ? editCard : buildCard(n));
+      frag.appendChild(n.id === editId && editCard ? editCard : buildCard(n, idx));
     });
     v.list.textContent = "";
     v.list.appendChild(frag);
@@ -436,6 +459,6 @@ if (typeof registerView === "function") (function () {
 if (typeof module !== "undefined") {
   module.exports = {
     parseInline: parseInline, parseNoteBlocks: parseNoteBlocks, extractLinks: extractLinks,
-    resolveLinkIn: resolveLinkIn, splitCells: splitCells, noteFirstLine: noteFirstLine,
+    resolveLinkIn: resolveLinkIn, buildLinkIndex: buildLinkIndex, lookupLink: lookupLink, splitCells: splitCells, noteFirstLine: noteFirstLine,
   };
 }

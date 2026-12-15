@@ -244,6 +244,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tbl .c-acts { width: 1%; white-space: nowrap; }
 .tbl td.c-acts .act { opacity: 0; transition: opacity 0.15s ease; }
 .tbl tr:hover .act, .tbl tr:focus-within .act { opacity: 1; }
+/* touch screens have no hover: keep the row/note/table actions visible */
+@media (hover: none) { .row-acts, .tbl td.c-acts .act { opacity: 1; } }
 .tbl-empty td { padding: 40px 12px; text-align: center; color: var(--fg-3); border-bottom: 0; }
 
 /* map view */

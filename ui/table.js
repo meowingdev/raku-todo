@@ -125,6 +125,13 @@ if (typeof registerView === "function") (function () {
     v.sub = el("p", "sub");
     root.appendChild(v.sub);
 
+    v.error = el("div", "error");
+    v.error.hidden = true;
+    v.error.appendChild(el("div", "error-t", "Fehler beim Start"));
+    v.errorMsg = el("p", "error-m");
+    v.error.appendChild(v.errorMsg);
+    root.appendChild(v.error);
+
     var bar = el("div", "tbl-bar");
     v.q = el("input", "inp tbl-q");
     v.q.type = "text"; v.q.placeholder = "Filtern nach Titel oder Liste…";
@@ -223,6 +230,8 @@ if (typeof registerView === "function") (function () {
   function update() {
     var rows = sortTasks(filterTasks(state.tasks, f.text, f.status), sort.key, sort.dir);
     v.sub.textContent = ready ? rows.length + " angezeigt · " + state.tasks.length + " gesamt" : "";
+    v.error.hidden = !initError;
+    if (initError) v.errorMsg.textContent = initError;
 
     COLUMNS.forEach(function (c) {
       var th = v.ths[c.key], on = sort.key === c.key;
@@ -240,7 +249,7 @@ if (typeof registerView === "function") (function () {
     }
     var frag = document.createDocumentFragment();
     rows.forEach(function (t) { frag.appendChild(buildRow(t)); });
-    if (ready && !rows.length) {
+    if (ready && !rows.length && !(initError && !state.tasks.length)) {
       var tr0 = el("tr", "tbl-empty"), td = el("td", "", state.tasks.length ? "Keine Treffer" : "Keine Aufgaben");
       td.colSpan = COLUMNS.length + 1;
       tr0.appendChild(td);

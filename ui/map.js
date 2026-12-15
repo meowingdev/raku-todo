@@ -19,13 +19,13 @@ var MAP_GOLD = 0.6180339887498949;
 
 // Link helpers from notes.js: globals in the browser, require() under node.
 var mapLinks = (function () {
-  if (typeof extractLinks === "function" && typeof resolveLinkIn === "function") {
-    return { extract: extractLinks, resolve: resolveLinkIn };
+  if (typeof extractLinks === "function" && typeof buildLinkIndex === "function") {
+    return { extract: extractLinks, index: buildLinkIndex, lookup: lookupLink };
   }
   if (typeof require === "function") {
     try {
       var n = require("./notes.js");
-      return { extract: n.extractLinks, resolve: n.resolveLinkIn };
+      return { extract: n.extractLinks, index: n.buildLinkIndex, lookup: n.lookupLink };
     } catch (x) { /* no notes helpers: notes are simply not drawn */ }
   }
   return null;
@@ -163,7 +163,7 @@ function layoutMap(tasks, notes, today, width, height) {
 
   // notes: next to the tasks they link to; notes without a resolvable task link are left out
   if (mapLinks) {
-    var placed = 0;
+    var placed = 0, linkIdx = mapLinks.index(tasks, notes); // one index for the whole layout
     for (i = 0; i < notes.length; i++) {
       var note = notes[i];
       if (!note || note.body == null) continue;
@@ -171,7 +171,7 @@ function layoutMap(tasks, notes, today, width, height) {
       try { linkNames = mapLinks.extract(note.body); } catch (x) { continue; }
       var targets = [], seenT = {};
       for (j = 0; j < linkNames.length; j++) {
-        var res = mapLinks.resolve(linkNames[j], tasks, notes);
+        var res = mapLinks.lookup(linkIdx, linkNames[j]);
         if (!res || res.type !== "task") continue;
         var ni = taskNodeOf["k" + res.id];
         if (ni === undefined || seenT[ni]) continue;
@@ -271,7 +271,8 @@ if (typeof registerView === "function") (function () {
   function update() {
     var showEmpty = ready && !initError && state.tasks.length === 0;
     v.empty.hidden = !showEmpty;
-    v.sub.textContent = ready ? state.tasks.length + " Aufgaben · " + listNames().length + " Listen" : "";
+    var nt = state.tasks.length, nl = listNames().length;
+    v.sub.textContent = ready ? nt + (nt === 1 ? " Aufgabe · " : " Aufgaben · ") + nl + (nl === 1 ? " Liste" : " Listen") : "";
     dirty = true;
     schedule();
   }
@@ -527,11 +528,27 @@ if (typeof registerView === "function") (function () {
     try { v.canvas.releasePointerCapture(e.pointerId); } catch (x) {}
     var p = localPoint(e);
     if (moved) { setHover(hitTest(p.x, p.y), p.x, p.y); return; } // a drag is never a click
+    if (e.detail > 1) return; // second click of a double click: never navigates
     var idx = hitTest(p.x, p.y), nd = idx >= 0 ? cache.layout.nodes[idx] : null;
     if (!clickable(nd)) return;
     v.tip.hidden = true; hover = -1;
+    guardClicks();
     if (nd.kind === "hub") switchView(nd.name, null);
     else openTask(nd.id);
+  }
+
+  // After the map navigates, the rest of a double click must not land on the view that is now
+  // under the cursor (e.g. a row's delete or check button). Swallow clicks for a short moment.
+  var guardTimer = 0;
+  var GUARD_EVENTS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"];
+  function swallow(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+  function guardClicks() {
+    if (guardTimer) clearTimeout(guardTimer);
+    else GUARD_EVENTS.forEach(function (t) { window.addEventListener(t, swallow, true); });
+    guardTimer = setTimeout(function () {
+      guardTimer = 0;
+      GUARD_EVENTS.forEach(function (t) { window.removeEventListener(t, swallow, true); });
+    }, 450);
   }
 
   registerView("map", "Map", mount);
