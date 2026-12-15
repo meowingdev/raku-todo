@@ -136,7 +136,9 @@ function layoutMap(tasks, notes, today, width, height) {
           kind: "task", id: tk.id, x: hub.x + Math.cos(th) * rowD, y: hub.y + Math.sin(th) * rowD,
           r: it.r, color: MAP_COLORS[it.prio], title: String(tk.title != null ? tk.title : ""),
           list: hub.name, priority: it.prio, due: it.due, done: it.done,
-          overdue: !it.done && it.dueN !== null && todayN !== null && it.dueN < todayN,
+          overdue: !it.done && it.dueN !== null && todayN !== null &&
+            (it.dueN < todayN || (it.dueN === todayN && typeof taskOverdue === "function" && taskOverdue(tk))),
+          dueTime: tk.due_time || null,
           pending: !(tk.id >= 0), band: it.band,
         };
         taskNodeOf["k" + tk.id] = nodes.length;
@@ -283,10 +285,10 @@ if (typeof registerView === "function") (function () {
   }
 
   function signature(w, h, today) {
-    var parts = [w, h, today, state.tasks.length, state.notes.length], i, t, nn;
+    var parts = [w, h, today, nowStamp(), state.tasks.length, state.notes.length], i, t, nn;
     for (i = 0; i < state.tasks.length; i++) {
       t = state.tasks[i];
-      parts.push(t.id, t.title, t.list, t.priority, t.due, t.done ? 1 : 0);
+      parts.push(t.id, t.title, t.list, t.priority, t.due, t.due_time, t.done ? 1 : 0);
     }
     for (i = 0; i < state.notes.length; i++) { nn = state.notes[i]; parts.push(nn.id, nn.body); }
     return parts.join("\u0001");
@@ -480,7 +482,7 @@ if (typeof registerView === "function") (function () {
       v.tip.appendChild(el("div", "map-tip-t", nd.title));
       v.tip.appendChild(el("div", "map-tip-m", nd.list));
       v.tip.appendChild(el("div", "map-tip-m", PRIO_TEXT[nd.priority]));
-      var dueText = nd.due ? "Due " + nd.due + (nd.overdue ? " · overdue" : "") : "No due date";
+      var dueText = nd.due ? "Due " + nd.due + (nd.dueTime ? " " + nd.dueTime : "") + (nd.overdue ? " · overdue" : "") : "No due date";
       v.tip.appendChild(el("div", "map-tip-m" + (nd.overdue ? " overdue" : ""), dueText));
       if (nd.done) v.tip.appendChild(el("div", "map-tip-m", "Done"));
       if (nd.pending) v.tip.appendChild(el("div", "map-tip-m", "Saving…"));

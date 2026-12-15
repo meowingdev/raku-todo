@@ -26,6 +26,8 @@ var PRIOS = [
 ];
 var DEFAULT_LIST = "Inbox";
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+var REMIND_RE = /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/;
 
 // --- api: real Tauri invoke, or an in-memory stand-in when opened in a plain browser ---
 var api = (function () {
@@ -45,6 +47,14 @@ var api = (function () {
     if (!b) return { err: "Note must not be empty" };
     if (Array.from(b).length > 20000) return { err: "Note is too long" };
     return { body: b };
+  }
+  function checkTimes(due, dueTime, remindAt) {
+    if (dueTime != null) {
+      if (!TIME_RE.test(dueTime)) return "Invalid time";
+      if (!due) return "A time requires a due date";
+    }
+    if (remindAt != null && !REMIND_RE.test(remindAt)) return "Invalid reminder";
+    return null;
   }
   return function (cmd, a) {
     a = a || {};
@@ -75,14 +85,23 @@ var api = (function () {
       return Promise.resolve(copy(notes[i]));
     }
     if (cmd === "add_task") {
+      c = checkTimes(a.due, a.dueTime, a.remindAt);
+      if (c) return Promise.reject(c);
       t = { id: ++fakeId, title: a.title.trim(), list: a.list.trim() || DEFAULT_LIST, priority: a.priority,
-            due: a.due, done: false, created_at: new Date().toISOString() };
+            due: a.due, due_time: a.dueTime == null ? null : a.dueTime, remind_at: a.remindAt == null ? null : a.remindAt,
+            reminded: false, done: false, created_at: new Date().toISOString() };
       mem.push(t);
       return Promise.resolve(JSON.parse(JSON.stringify(t)));
     }
     for (i = 0; i < mem.length; i++) if (mem[i].id === a.id) break;
     if (i === mem.length) return Promise.reject("Task not found");
     if (cmd === "update_task") {
+      c = checkTimes(a.due, a.dueTime, a.remindAt);
+      if (c) return Promise.reject(c);
+      var newRemind = a.remindAt == null ? null : a.remindAt;
+      if (newRemind !== mem[i].remind_at) mem[i].reminded = false;
+      mem[i].remind_at = newRemind;
+      mem[i].due_time = a.dueTime == null ? null : a.dueTime;
       mem[i].title = a.title.trim(); mem[i].list = a.list.trim() || DEFAULT_LIST;
       mem[i].priority = a.priority; mem[i].due = a.due;
       return Promise.resolve(JSON.parse(JSON.stringify(mem[i])));
@@ -115,6 +134,27 @@ function todayStr() {
   var d = new Date();
   function p(n) { return (n < 10 ? "0" : "") + n; }
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+// Local "YYYY-MM-DD HH:MM" for now.
+function nowStamp() {
+  var d = new Date();
+  return todayStr() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+
+// "2026-12-20 14:30", or the date only; "" without a date.
+function fmtDue(t) {
+  if (!t || !t.due) return "";
+  return t.due_time ? t.due + " " + t.due_time : t.due;
+}
+
+// Open task whose due moment has passed (local time). With a time: past date+time, else past the date.
+function taskOverdue(t) {
+  if (!t || t.done || !t.due) return false;
+  if (t.due_time) return t.due + " " + t.due_time < nowStamp();
+  return t.due < todayStr();
 }
 
 function findTask(id) {
@@ -153,7 +193,7 @@ function visibleTasks() {
   });
   out.sort(function (a, b) {
     if (!!a.done !== !!b.done) return a.done ? 1 : -1;
-    var ad = a.due || "9999-99-99", bd = b.due || "9999-99-99";
+    var ad = a.due ? a.due + " " + (a.due_time || "00:00") : "9999-99-99", bd = b.due ? b.due + " " + (b.due_time || "00:00") : "9999-99-99";
     if (ad !== bd) return ad < bd ? -1 : 1;
     if (a.priority !== b.priority) return b.priority - a.priority;
     return a.id < 0 || b.id < 0 ? (a.id < 0 ? 1 : -1) : a.id - b.id;
@@ -191,6 +231,22 @@ function buildPrioSelect(value) {
   });
   s.value = String(value);
   return s;
+}
+
+// Time input + "Remind me" input. Clearing the date clears the time.
+function buildTimeFields(t, dueInput) {
+  var time = el("input", "inp inp-time"); time.type = "time"; time.setAttribute("aria-label", "Due time");
+  var remind = el("input", "inp inp-remind"); remind.type = "datetime-local"; remind.setAttribute("aria-label", "Remind me");
+  if (t) {
+    time.value = t.due_time || "";
+    remind.value = t.remind_at ? t.remind_at.replace(" ", "T") : "";
+  }
+  dueInput.addEventListener("input", function () { if (!dueInput.value) time.value = ""; });
+  dueInput.addEventListener("change", function () { if (!dueInput.value) time.value = ""; });
+  var lab = el("label", "remind-lab");
+  lab.appendChild(el("span", "remind-t", "Remind me"));
+  lab.appendChild(remind);
+  return { time: time, remind: remind, label: lab };
 }
 
 function buildShell() {
@@ -256,6 +312,8 @@ function buildShell() {
   ui.fPrio.setAttribute("aria-label", "Priority");
   ui.fDue = el("input", "inp inp-date");
   ui.fDue.type = "date"; ui.fDue.setAttribute("aria-label", "Due on");
+  var tf = buildTimeFields(null, ui.fDue);
+  ui.fTime = tf.time; ui.fRemind = tf.remind;
   var btn = el("button", "btn-primary", "Add");
   btn.type = "submit";
   ui.fErr = el("div", "form-err");
@@ -264,8 +322,9 @@ function buildShell() {
   row1.appendChild(ui.fTitle);
   row1.appendChild(btn);
   var row2 = el("div", "add-row add-opts");
-  row2.appendChild(ui.fList); row2.appendChild(ui.fPrio); row2.appendChild(ui.fDue);
-  ui.form.appendChild(row1); ui.form.appendChild(row2); ui.form.appendChild(ui.fErr);
+  row2.appendChild(ui.fList); row2.appendChild(ui.fPrio); row2.appendChild(ui.fDue); row2.appendChild(ui.fTime);
+  var row3 = el("div", "add-row add-opts"); row3.appendChild(tf.label);
+  ui.form.appendChild(row1); ui.form.appendChild(row2); ui.form.appendChild(row3); ui.form.appendChild(ui.fErr);
   ui.body.appendChild(ui.form);
 
   ui.dl = el("datalist"); ui.dl.id = "lists-dl";
@@ -315,9 +374,21 @@ function prioMarker(p) {
   return d;
 }
 
+function bellIcon() {
+  var ns = "http://www.w3.org/2000/svg";
+  var svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "11"); svg.setAttribute("height", "11");
+  svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "bell-ico");
+  var p = document.createElementNS(ns, "path");
+  p.setAttribute("d", "M8 1.5a4 4 0 0 0-4 4v2.6L2.5 11v1h11v-1L12 8.1V5.5a4 4 0 0 0-4-4zM6.5 13.5a1.5 1.5 0 0 0 3 0z");
+  p.setAttribute("fill", "currentColor");
+  svg.appendChild(p);
+  return svg;
+}
+
 function buildRow(t) {
   var pending = t.id < 0;
-  var overdue = !t.done && t.due && t.due < todayStr();
+  var overdue = taskOverdue(t);
   var row = el("div", "row" + (t.done ? " done" : "") + (pending ? " pending" : ""));
   row.setAttribute("data-id", String(t.id));
 
@@ -334,7 +405,14 @@ function buildRow(t) {
   main.appendChild(el("div", "row-title", t.title));
   var meta = el("div", "row-meta");
   meta.appendChild(el("span", "row-list", t.list));
-  if (t.due) meta.appendChild(el("span", "row-due" + (overdue ? " overdue" : ""), t.due));
+  if (t.due) meta.appendChild(el("span", "row-due" + (overdue ? " overdue" : ""), fmtDue(t)));
+  if (t.remind_at) {
+    var bell = el("span", "row-bell");
+    bell.title = "Reminder: " + t.remind_at;
+    bell.appendChild(bellIcon());
+    bell.appendChild(document.createTextNode(t.remind_at));
+    meta.appendChild(bell);
+  }
   main.appendChild(meta);
   row.appendChild(main);
 
@@ -359,35 +437,44 @@ function buildEditRow(t) {
   var fPrio = buildPrioSelect(t.priority); fPrio.setAttribute("aria-label", "Priority");
   var fDue = el("input", "inp inp-date"); fDue.type = "date"; fDue.value = t.due || "";
   fDue.setAttribute("aria-label", "Due on");
+  var tf = buildTimeFields(t, fDue);
   var err = el("div", "form-err"); err.setAttribute("role", "alert");
   var save = el("button", "btn-primary btn-sm", "Save"); save.type = "submit";
   var cancel = el("button", "act", "Cancel"); cancel.type = "button";
 
   var r1 = el("div", "add-row"); r1.appendChild(fTitle);
   var r2 = el("div", "add-row add-opts");
-  r2.appendChild(fList); r2.appendChild(fPrio); r2.appendChild(fDue);
+  r2.appendChild(fList); r2.appendChild(fPrio); r2.appendChild(fDue); r2.appendChild(tf.time);
+  var r2b = el("div", "add-row add-opts"); r2b.appendChild(tf.label);
   var r3 = el("div", "edit-btns"); r3.appendChild(save); r3.appendChild(cancel);
-  row.appendChild(r1); row.appendChild(r2); row.appendChild(err); row.appendChild(r3);
+  row.appendChild(r1); row.appendChild(r2); row.appendChild(r2b); row.appendChild(err); row.appendChild(r3);
 
   fTitle.addEventListener("input", function () { err.textContent = ""; });
   cancel.addEventListener("click", cancelEdit);
   row.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); cancelEdit(); } });
   row.addEventListener("submit", function (e) {
     e.preventDefault();
-    var v = validate(fTitle.value, fDue.value);
+    var v = validate(fTitle.value, fDue.value, tf.time.value, tf.remind.value);
     if (v.error) { err.textContent = v.error; fTitle.focus(); return; }
-    saveEdit(t.id, v.title, fList.value.trim() || DEFAULT_LIST, parseInt(fPrio.value, 10) || 0, v.due);
+    saveEdit(t.id, v.title, fList.value.trim() || DEFAULT_LIST, parseInt(fPrio.value, 10) || 0, v.due, v.dueTime, v.remindAt);
   });
   row._focus = function () { fTitle.focus(); fTitle.select(); };
   return row;
 }
 
-function validate(rawTitle, rawDue) {
+function validate(rawTitle, rawDue, rawTime, rawRemind) {
   var title = rawTitle.trim();
   if (!title) return { error: "Please enter a title." };
   var due = rawDue ? rawDue : null;
   if (due !== null && !DATE_RE.test(due)) return { error: "Invalid date." };
-  return { title: title, due: due };
+  var dueTime = rawTime ? rawTime : null;
+  if (dueTime !== null) {
+    if (!TIME_RE.test(dueTime)) return { error: "Invalid time." };
+    if (due === null) return { error: "A time requires a due date." };
+  }
+  var remindAt = rawRemind ? rawRemind.replace("T", " ") : null;
+  if (remindAt !== null && !REMIND_RE.test(remindAt)) return { error: "Invalid reminder." };
+  return { title: title, due: due, dueTime: dueTime, remindAt: remindAt };
 }
 
 // Synchronous, never calls invoke. Rail first, then the active view's update().
@@ -512,11 +599,13 @@ function openTask(id) {
 var tempId = 0;
 
 // Optimistic add. Resolves with the saved task, or null after reverting (toast already shown).
-function addTask(title, list, prio, due) {
-  var tmp = { id: --tempId, title: title, list: list, priority: prio, due: due, done: false, created_at: "" };
+function addTask(title, list, prio, due, dueTime, remindAt) {
+  var tmp = { id: --tempId, title: title, list: list, priority: prio, due: due, due_time: dueTime, remind_at: remindAt,
+              reminded: false, done: false, created_at: "" };
   state.tasks.push(tmp);
   render();
-  return api("add_task", { title: tmp.title, list: tmp.list, priority: tmp.priority, due: tmp.due }).then(function (real) {
+  return api("add_task", { title: tmp.title, list: tmp.list, priority: tmp.priority, due: tmp.due,
+                            dueTime: tmp.due_time, remindAt: tmp.remind_at }).then(function (real) {
     var i = state.tasks.indexOf(tmp);
     if (findTask(real.id)) { if (i >= 0) state.tasks.splice(i, 1); }
     else if (i >= 0) state.tasks[i] = real;
@@ -533,13 +622,13 @@ function addTask(title, list, prio, due) {
 }
 
 function submitAdd() {
-  var v = validate(ui.fTitle.value, ui.fDue.value);
+  var v = validate(ui.fTitle.value, ui.fDue.value, ui.fTime.value, ui.fRemind.value);
   if (v.error) { ui.fErr.textContent = v.error; ui.fTitle.focus(); return; }
   ui.fErr.textContent = "";
   var list = ui.fList.value.trim() || DEFAULT_LIST;
   var prio = parseInt(ui.fPrio.value, 10) || 0;
-  ui.fTitle.value = ""; ui.fDue.value = ""; ui.fList.value = list;
-  addTask(v.title, list, prio, v.due);
+  ui.fTitle.value = ""; ui.fDue.value = ""; ui.fTime.value = ""; ui.fRemind.value = ""; ui.fList.value = list;
+  addTask(v.title, list, prio, v.due, v.dueTime, v.remindAt);
   ui.fTitle.focus();
 }
 
@@ -596,16 +685,19 @@ function cancelEdit() {
   render();
 }
 
-function saveEdit(id, title, list, prio, due) {
+function saveEdit(id, title, list, prio, due, dueTime, remindAt) {
   var t = findTask(id);
   if (!t) return cancelEdit();
-  var prev = { title: t.title, list: t.list, priority: t.priority, due: t.due };
-  t.title = title; t.list = list; t.priority = prio; t.due = due;
+  var prev = { title: t.title, list: t.list, priority: t.priority, due: t.due, due_time: t.due_time,
+               remind_at: t.remind_at, reminded: t.reminded };
+  if (remindAt !== (t.remind_at || null)) t.reminded = false;
+  t.title = title; t.list = list; t.priority = prio; t.due = due; t.due_time = dueTime; t.remind_at = remindAt;
   state.editId = null; editNode = null;
   render();
-  api("update_task", { id: id, title: title, list: list, priority: prio, due: due }).then(null, function (err) {
+  api("update_task", { id: id, title: title, list: list, priority: prio, due: due, dueTime: dueTime, remindAt: remindAt }).then(null, function (err) {
     var cur = findTask(id);
-    if (cur) { cur.title = prev.title; cur.list = prev.list; cur.priority = prev.priority; cur.due = prev.due; }
+    if (cur) { cur.title = prev.title; cur.list = prev.list; cur.priority = prev.priority; cur.due = prev.due;
+      cur.due_time = prev.due_time; cur.remind_at = prev.remind_at; cur.reminded = prev.reminded; }
     render();
     toast("Save failed: " + errText(err));
   });

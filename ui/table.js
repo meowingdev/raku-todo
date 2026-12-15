@@ -41,7 +41,7 @@ var TBL_COLS = {
   title: function (t) { return String(t.title || "").toLowerCase(); },
   list: function (t) { return String(t.list || "").toLowerCase(); },
   prio: function (t) { return tblPrio(t); },
-  due: function (t) { return tblDue(t); },
+  due: function (t) { var d = tblDue(t); return d === null ? null : d + " " + (t.due_time || "00:00"); },
   created: function (t) { return tblCreated(t); },
 };
 
@@ -185,7 +185,7 @@ if (typeof registerView === "function") (function () {
   function buildRow(t) {
     var pending = t.id < 0;
     var due = tblDue(t);
-    var overdue = !t.done && due !== null && due < todayStr();
+    var overdue = due !== null && taskOverdue(t);
     var tr = el("tr", (t.done ? "done" : "") + (pending ? " pending" : ""));
     tr.setAttribute("data-tid", String(t.id));
 
@@ -214,7 +214,7 @@ if (typeof registerView === "function") (function () {
     pc.appendChild(document.createTextNode(TBL_PRIO_LABELS[p]));
     tr.appendChild(pc);
 
-    var dc = el("td", "c-due num" + (overdue ? " overdue" : ""), due !== null ? due : "");
+    var dc = el("td", "c-due num" + (overdue ? " overdue" : ""), due !== null ? fmtDue(t) : "");
     tr.appendChild(dc);
     tr.appendChild(el("td", "c-created num", tblFmtCreated(t)));
 
