@@ -202,6 +202,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .note-time { font: 500 12px/1.55 var(--f-mono); color: var(--fg-3); }
 .note:hover .row-acts, .note:focus-within .row-acts { opacity: 1; }
 .note-ta { display: block; width: 100%; height: auto; min-height: 110px; padding: 10px 12px; line-height: 1.55; resize: vertical; }
+.composer { margin: 0 0 16px; }
+.composer-ta { min-height: 96px; }
 .note-hint { margin-left: auto; font-size: 12px; color: var(--fg-3); }
 .chip {
   display: inline; padding: 1px 8px; border-radius: 999px; background: var(--raised);

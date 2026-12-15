@@ -405,12 +405,47 @@ if (typeof registerView === "function") (function () {
     });
   }
 
+  // Composer: built once in mount() and never rebuilt, so text and caret survive list re-renders.
+  function buildComposer() {
+    var form = el("form", "composer");
+    form.noValidate = true;
+    var ta = el("textarea", "inp note-ta composer-ta");
+    ta.placeholder = "Write a note\u2026 Markdown tables and [[Links]] work";
+    ta.setAttribute("aria-label", "New note");
+    ta.rows = 4;
+    var err = el("div", "form-err"); err.setAttribute("role", "alert");
+    var save = el("button", "btn-primary btn-sm", "Save note"); save.type = "submit";
+    var hint = el("span", "note-hint", "Ctrl+Enter saves");
+    var btns = el("div", "edit-btns");
+    btns.appendChild(save); btns.appendChild(hint);
+    form.appendChild(ta); form.appendChild(err); form.appendChild(btns);
+    ta.addEventListener("input", function () { err.textContent = ""; });
+    ta.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+    });
+    form.addEventListener("submit", function (e) { e.preventDefault(); submit(); });
+    function submit() {
+      var text = ta.value.trim();
+      if (!text) { err.textContent = "Note must not be empty"; ta.focus(); return; }
+      if (noteLen(text) > NOTE_MAX_CHARS) { err.textContent = "Note is too long"; ta.focus(); return; }
+      err.textContent = "";
+      ta.value = "";
+      ta.focus();
+      addNote(text).then(function (note) {
+        if (!note && !ta.value) ta.value = text; // failed: give the text back
+      });
+    }
+    v.composerTa = ta;
+    return form;
+  }
+
   function mount(root) {
     root.appendChild(el("div", "head"));
     v.title = el("h1", "title", "Notes");
     v.sub = el("p", "sub");
     root.appendChild(v.title);
     root.appendChild(v.sub);
+    root.appendChild(buildComposer());
     var body = el("div", "body");
     v.error = el("div", "error");
     v.error.hidden = true;

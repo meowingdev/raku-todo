@@ -60,7 +60,7 @@ function mapSize(v) { return typeof v === "number" && isFinite(v) && v > 0 ? v :
 function mapFrac(x) { return x - Math.floor(x); }
 
 // Pure: no DOM, no globals besides the constants above and the notes.js link helpers.
-// -> { nodes, edges }. Node: { kind: "hub"|"task"|"note", x, y, r, color, ... }. Edge: { a, b, kind }
+// -> { nodes, edges }. Node: { kind: "hub"|"task"|"note", x, y, r, color, ... }. Edge: { a, b, kind: "spoke" (hub -> task) | "note" (note -> task) }
 // with a/b indices into nodes.
 function layoutMap(tasks, notes, today, width, height) {
   tasks = Array.isArray(tasks) ? tasks : [];
@@ -140,7 +140,7 @@ function layoutMap(tasks, notes, today, width, height) {
           pending: !(tk.id >= 0), band: it.band,
         };
         taskNodeOf["k" + tk.id] = nodes.length;
-        edges.push({ a: g, b: nodes.length, kind: "list" });
+        edges.push({ a: g, b: nodes.length, kind: "spoke" });
         nodes.push(node);
       }
       rowNo++;
@@ -357,15 +357,8 @@ if (typeof registerView === "function") (function () {
     ctx.clearRect(0, 0, v.canvas.width, v.canvas.height);
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cam.tx, dpr * cam.ty);
 
-    // edges: two batched paths
+    // edges first (note links), then spokes on top of them, both below the nodes; batched paths
     ctx.lineWidth = 1 / k;
-    ctx.strokeStyle = "#2c2c33";
-    ctx.beginPath();
-    for (i = 0; i < es.length; i++) {
-      if (es[i].kind !== "list") continue;
-      ctx.moveTo(ns[es[i].a].x, ns[es[i].a].y); ctx.lineTo(ns[es[i].b].x, ns[es[i].b].y);
-    }
-    ctx.stroke();
     ctx.strokeStyle = "rgba(142,163,207,0.35)";
     ctx.beginPath();
     for (i = 0; i < es.length; i++) {
@@ -373,6 +366,24 @@ if (typeof registerView === "function") (function () {
       ctx.moveTo(ns[es[i].a].x, ns[es[i].a].y); ctx.lineTo(ns[es[i].b].x, ns[es[i].b].y);
     }
     ctx.stroke();
+
+    // spokes hub -> task: open tasks, done tasks (dimmer), pending tasks (dashed)
+    var pass, e, tn;
+    ctx.lineWidth = 1.25 / k;
+    for (pass = 0; pass < 3; pass++) {
+      ctx.strokeStyle = pass === 1 ? "rgba(238,235,228,0.12)" : "rgba(238,235,228,0.26)";
+      if (pass === 2) ctx.setLineDash([4 / k, 4 / k]);
+      ctx.beginPath();
+      for (i = 0; i < es.length; i++) {
+        e = es[i];
+        if (e.kind !== "spoke") continue;
+        tn = ns[e.b];
+        if ((tn.pending ? 2 : tn.done ? 1 : 0) !== pass) continue;
+        ctx.moveTo(ns[e.a].x, ns[e.a].y); ctx.lineTo(tn.x, tn.y);
+      }
+      ctx.stroke();
+      if (pass === 2) ctx.setLineDash([]);
+    }
 
     for (i = 0; i < order.length; i++) {
       nd = ns[order[i]];
