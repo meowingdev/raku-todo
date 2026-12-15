@@ -13,7 +13,11 @@ fn main() {
             commands::add_task,
             commands::update_task,
             commands::set_done,
-            commands::delete_task
+            commands::delete_task,
+            commands::list_notes,
+            commands::add_note,
+            commands::update_note,
+            commands::delete_note
         ])
         .run(tauri::generate_context!())
         .expect("error while running raku-todo");

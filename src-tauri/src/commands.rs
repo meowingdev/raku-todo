@@ -1,4 +1,4 @@
-use crate::store::{Store, Task};
+use crate::store::{Note, Store, Task};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::State;
@@ -64,6 +64,26 @@ pub fn set_done(db: State<Db>, id: i64, done: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn delete_task(db: State<Db>, id: i64) -> Result<(), String> {
     with_store(&db, |s| s.delete(id))
+}
+
+#[tauri::command]
+pub fn list_notes(db: State<Db>) -> Result<Vec<Note>, String> {
+    with_store(&db, |s| s.list_notes())
+}
+
+#[tauri::command]
+pub fn add_note(db: State<Db>, body: String) -> Result<Note, String> {
+    with_store(&db, |s| s.add_note(&body))
+}
+
+#[tauri::command]
+pub fn update_note(db: State<Db>, id: i64, body: String) -> Result<Note, String> {
+    with_store(&db, |s| s.update_note(id, &body))
+}
+
+#[tauri::command]
+pub fn delete_note(db: State<Db>, id: i64) -> Result<(), String> {
+    with_store(&db, |s| s.delete_note(id))
 }
 
 #[cfg(test)]
